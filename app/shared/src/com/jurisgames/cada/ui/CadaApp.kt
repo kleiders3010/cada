@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -176,7 +177,7 @@ class Env(
 /** The list shown last, per device (a plain file next to the app's data). */
 private fun lastListFile(node: KtNode) = File(node.dataDir(), "ui-last-list")
 
-private enum class Dialog { Settings, Join, LinkThis, LinkCode, NewList, Rename, Style, Undo, Feedback }
+private enum class Dialog { Settings, Join, LinkThis, LinkCode, NewList, Rename, Style, Undo, Feedback, Devices, Deleted }
 
 @Composable
 private fun Home(env: Env, openedCode: String?) {
@@ -198,12 +199,20 @@ private fun Home(env: Env, openedCode: String?) {
     }
     var invite by remember { mutableStateOf<Pair<String, InviteInfo>?>(null) }
 
-    fun share(l: ListItem) {
+    var confirmShare by remember { mutableStateOf<ListItem?>(null) }
+    // U-K3: "Show invite" shows the invite made earlier while it still works, instead of making another
+    val made = remember { mutableMapOf<String, InviteInfo>() }
+
+    fun share(l: ListItem, confirmed: Boolean = false) {
+        val personal = node.groups().find { it.id == l.groupId }?.personal != false
+        // U-K3 (APP-RULES 145): a personal home becomes shared only after an explicit "Create invite"
+        if (personal && !confirmed) { confirmShare = l; return }
         runCatching {
-            val shared = node.shareList(l.id)
+            val shared = if (personal) node.shareList(l.id) else l
             open(shared)
             env.changed()
-            invite = shared.name to node.invite(shared.groupId, 30u)
+            val live = made[shared.groupId]?.takeIf { it.expiresMs.toLong() > System.currentTimeMillis() + 60_000 }
+            invite = shared.name to (live ?: node.invite(shared.groupId, 30u).also { made[shared.groupId] = it })
             env.onShared?.invoke()
         }.onFailure { e -> scope.launch { snackbar.showSnackbar(userError(e, tr("Couldn't share"))) } }
     }
@@ -235,6 +244,8 @@ private fun Home(env: Env, openedCode: String?) {
         linkCode = { dialog = Dialog.LinkCode },
         settings = { dialog = Dialog.Settings },
         feedback = { dialog = Dialog.Feedback },
+        devices = { dialog = Dialog.Devices },
+        deleted = { dialog = Dialog.Deleted },
     )
     val listMenu = ListActions(
         share = { current?.let(::share) },
@@ -295,6 +306,8 @@ private fun Home(env: Env, openedCode: String?) {
                         linkCode = { scope.launch { drawer.close() }; menu.linkCode() },
                         settings = { scope.launch { drawer.close() }; menu.settings() },
                         feedback = { scope.launch { drawer.close() }; menu.feedback() },
+                        devices = { scope.launch { drawer.close() }; menu.devices() },
+                        deleted = { scope.launch { drawer.close() }; menu.deleted() },
                     ), compact = false)
                 }
             }) {
@@ -324,22 +337,35 @@ private fun Home(env: Env, openedCode: String?) {
         // scanned here, from the other device's own screen (safety audit round 4, T6).
         Dialog.LinkThis -> LinkThisDialog(env, opened?.contains("/link") == true, scope) { dialog = null }
         Dialog.LinkCode -> runCatching { node.linkCode() }.getOrNull()?.let { info ->
-            CodeDialog(tr("Link another device"), tr("On your other device, open ☰ › Link to my other device, then enter this code or scan it."), info, env.onShare) { dialog = null }
+            CodeDialog(tr("Show a link code"), tr("On your other device, open Cada and tap Enter a link code (on its first screen or in its menu), then type this code or scan it."), info, env.onShare) { dialog = null }
         }
         Dialog.NewList -> NewListDialog(env, onCreated = { open(it); dialog = null }, onClose = { dialog = null })
         Dialog.Rename -> current?.let { l -> RenameDialog(l.name, onDone = { n -> runCatching { node.renameList(l.id, n) }.onSuccess { dialog = null }.onFailure { e -> scope.launch { snackbar.showSnackbar(userError(e, tr("Couldn't save. Try again."))) } }; env.changed() }, onClose = { dialog = null }) }
         Dialog.Style -> current?.let { l -> StyleDialog(node, l, onDone = env.changed, onClose = { dialog = null }) }
         Dialog.Undo -> current?.let { l -> UndoDialog(node, l, onDone = env.changed, onClose = { dialog = null }) }
+        Dialog.Devices -> DevicesDialog(env) { dialog = null }
+        Dialog.Deleted -> DeletedDialog(env, onPutBack = { open(it) }) { dialog = null }
         Dialog.Feedback -> FeedbackDialog(node, onSent = { dialog = null; scope.launch { snackbar.showSnackbar(tr("Thanks! Your message was sent.")) } }, onClose = { dialog = null })
         null -> {}
     }
+    confirmShare?.let { l ->
+        AlertDialog(
+            onDismissRequest = { confirmShare = null },
+            title = { Text(tr("Share {name}?", "name" to l.name)) },
+            text = { Text(tr("Everyone you invite sees and logs the same list on their own phone. Nothing is shared until you send the invite.")) },
+            confirmButton = { TextButton(onClick = { confirmShare = null; share(l, confirmed = true) }, modifier = Modifier.testTag("shareCreate")) { Text(tr("Create invite")) } },
+            dismissButton = { TextButton(onClick = { confirmShare = null }, modifier = Modifier.testTag("shareCancel")) { Text(tr("Cancel")) } },
+        )
+    }
     confirmDelete?.let { l ->
         val others = remember(l.id) { runCatching { node.people(l.id) }.getOrDefault(emptyList()).filter { !it.isMe }.map { it.name.ifBlank { tr("Someone") } }.distinct() }
+        // U-K4 (APP-RULES 276): says how much goes
+        val times = remember(l.id) { runCatching { node.homeLog(l.id, null).size.toUInt() }.getOrDefault(0u) }
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text(tr("Delete {name} for everyone?", "name" to l.name)) },
-            text = { Text(if (others.isEmpty()) tr("It is shared: it goes from every device that joined it, with all its entries.")
-                else tr("It goes from {people}'s devices too, with all its entries.", "people" to others.joinToString(", "))) },
+            text = { Text(if (others.isEmpty()) tr("It is shared: it goes from every device that joined it, with the {times} in it.", "times" to timesText(times))
+                else tr("It goes from {people}'s devices too, with the {times} in it.", "people" to others.joinToString(", "), "times" to timesText(times))) },
             confirmButton = { TextButton(onClick = { confirmDelete = null; deleteList(l, confirmed = true) }, modifier = Modifier.testTag("deleteConfirm")) {
                 Text(tr("Delete for everyone"), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }, modifier = Modifier.testTag("deleteCancel")) { Text(tr("Cancel")) } },
@@ -348,7 +374,7 @@ private fun Home(env: Env, openedCode: String?) {
     invite?.let { (name, info) -> CodeDialog(tr("Invite to {name}", "name" to name), tr("Anyone with this link or code can open this home and join, until it expires. Share it only with the people you invite."), info, env.onShare, node) { invite = null } }
 }
 
-class MenuActions(val join: () -> Unit, val linkThis: () -> Unit, val linkCode: () -> Unit, val settings: () -> Unit, val feedback: () -> Unit)
+class MenuActions(val join: () -> Unit, val linkThis: () -> Unit, val linkCode: () -> Unit, val settings: () -> Unit, val feedback: () -> Unit, val devices: () -> Unit = {}, val deleted: () -> Unit = {})
 class ListActions(val share: () -> Unit, val rename: () -> Unit, val style: () -> Unit, val undo: () -> Unit, val delete: () -> Unit)
 
 @Composable
@@ -393,17 +419,95 @@ private fun MenuPanel(env: Env, a: MenuActions, compact: Boolean) {
         if (isLinking) {
             Text(tr("Linking: this device joins your other one as soon as it's online"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("linkingStatus"))
         } else {
-            MenuRow(if (devices.size > 1) tr("Your devices ({n}) · Link another device", "n" to devices.size) else tr("Link another device"), "linkDevice", a.linkCode)
-            if (devices.size <= 1) MenuRow(tr("Link to my other device"), "linkThis", a.linkThis)
+            // U-K9 (APP-RULES 275): the two link actions are named by what the person does on this device
+            MenuRow(tr("Show a link code"), "linkDevice", a.linkCode)
+            if (devices.size <= 1) MenuRow(tr("Enter a link code"), "linkThis", a.linkThis)
         }
+        // U-K9 (APP-RULES 274): the devices that have the homes, each removable
+        if (devices.size > 1) MenuRow(tr("Your devices ({n})", "n" to devices.size), "devices", a.devices)
         val pristine = remember(node, env.version) { node.isPristine() }
-        // U-S7: a backup can be made, not only restored. Restore stays for a fresh install (it replaces this device's start).
+        // U-K2 (APP-RULES 273): Restore always; on a device in use it adds the backup's homes and times to what is here
         if (env.onSaveBackup != null && !pristine) MenuRow(tr("Save a backup file"), "saveBackup", env.onSaveBackup)
-        if (env.onRestore != null && pristine) MenuRow(tr("Restore from a backup"), "restore", env.onRestore)
+        if (env.onRestore != null) MenuRow(tr("Restore from a backup file"), "restore", env.onRestore)
+        if (remember(node, env.version) { node.deletedHomes().isNotEmpty() }) MenuRow(tr("Deleted homes"), "deletedHomes", a.deleted)
         MenuRow(tr("Settings"), "settingsOpen", a.settings)
         // in the menu itself, not only inside Settings (Kleider, 2026-11-21: "Make sure users always have an easy way to give feedback or report bugs on ALL our apps")
         MenuRow(tr("Send feedback"), "feedbackMenu", a.feedback)
     }
+}
+
+/** U-K9 (APP-RULES 274): every device that has the homes; another one can be removed (a lost or sold phone). */
+@Composable
+private fun DevicesDialog(env: Env, onClose: () -> Unit) {
+    val node = env.node
+    val devices = remember(node, env.version) { node.devices() }
+    var removing by remember { mutableStateOf<com.jurisgames.cada.core.DeviceItem?>(null) }
+    var said by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("devicesDone")) { Text(tr("Done")) } },
+        title = { Text(tr("Your devices")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("These devices have your homes and get every change."), style = MaterialTheme.typography.bodyMedium)
+                for (d in devices) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (d.thisDevice) tr("{name} (this device)", "name" to d.name.ifBlank { tr("This device") }) else d.name.ifBlank { tr("Another device") },
+                        Modifier.weight(1f).testTag("device-" + d.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (!d.thisDevice) TextButton(onClick = { removing = d }, modifier = Modifier.testTag("removeDevice-" + d.name)) { Text(tr("Remove"), color = MaterialTheme.colorScheme.error) }
+                }
+                if (said.isNotEmpty()) Text(said, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("devicesSaid"))
+            }
+        },
+    )
+    removing?.let { d ->
+        val who = d.name.ifBlank { tr("that device") }
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(tr("Remove {name}?", "name" to who)) },
+            text = { Text(tr("It stops getting new changes. What it already has stays on it until it is reset or Cada is uninstalled there.")) },
+            confirmButton = { TextButton(onClick = {
+                said = runCatching { node.unlinkDevice(d.id) }.fold({ tr("Removed {name}", "name" to who) }, { userError(it, tr("Couldn't remove it. Try again.")) })
+                removing = null
+                env.changed()
+            }, modifier = Modifier.testTag("removeDeviceGo")) { Text(tr("Remove"), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
+        )
+    }
+}
+
+/** U-K4 (APP-RULES 276): deleted homes, each with how many times were logged in it, to put back. */
+@Composable
+private fun DeletedDialog(env: Env, onPutBack: (ListItem) -> Unit, onClose: () -> Unit) {
+    val node = env.node
+    val gone = remember(node, env.version) { node.deletedHomes() }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("deletedDone")) { Text(tr("Done")) } },
+        title = { Text(tr("Deleted homes")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (gone.isEmpty()) Text(tr("Nothing here."))
+                for (d in gone) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.list.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(timesText(d.times), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { runCatching { node.restoreList(d.list.groupId, d.list.id) }; env.changed(); onPutBack(d.list); onClose() },
+                        modifier = Modifier.testTag("putBack-" + d.list.name)) { Text(tr("Put back")) }
+                }
+            }
+        },
+    )
+}
+
+/** "1 time logged", "212 times logged". */
+fun timesText(n: UInt): String = if (n == 1u) tr("1 time logged") else tr("{n} times logged", "n" to n)
+
+/** U-K2: what a restore on a device in use added. */
+fun mergedText(r: com.jurisgames.cada.core.MergedItem): String = when {
+    r.added == 0u && r.homes == 0u -> tr("Nothing new in that backup: everything in it is already here")
+    r.homes == 0u -> if (r.added == 1u) tr("Added 1 time from the backup") else tr("Added {n} times from the backup", "n" to r.added)
+    else -> tr("Added {n} times from the backup ({h} new homes)", "n" to r.added, "h" to r.homes)
 }
 
 @Composable
@@ -582,7 +686,7 @@ private fun LinkThisDialog(env: Env, fromLink: Boolean, scope: CoroutineScope, o
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Close")) } },
-        title = { Text(tr("Link to my other device")) },
+        title = { Text(tr("Enter a link code")) },
         text = {
             Column {
                 if (fromLink) Text(tr("For safety, a device is linked only with the code shown on your other device: type it or scan it here."), modifier = Modifier.testTag("linkFromLink"))

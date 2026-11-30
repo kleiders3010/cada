@@ -921,6 +921,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_kt_ffi_checksum_method_ktnode_delete_thing(
     ): Int
+    external fun uniffi_kt_ffi_checksum_method_ktnode_deleted_homes(
+    ): Int
     external fun uniffi_kt_ffi_checksum_method_ktnode_export_csv(
     ): Int
     external fun uniffi_kt_ffi_checksum_method_ktnode_home(
@@ -928,6 +930,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_kt_ffi_checksum_method_ktnode_home_log(
     ): Int
     external fun uniffi_kt_ffi_checksum_method_ktnode_home_unreadable(
+    ): Int
+    external fun uniffi_kt_ffi_checksum_method_ktnode_merge_backup(
     ): Int
     external fun uniffi_kt_ffi_checksum_method_ktnode_restore_log(
     ): Int
@@ -1151,7 +1155,9 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_kt_ffi_fn_method_ktnode_delete_thing(`ptr`: Long,`listId`: RustBuffer.ByValue,`thingId`: RustBuffer.ByValue,`undo`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_kt_ffi_fn_method_ktnode_export_csv(`ptr`: Long,`listId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_kt_ffi_fn_method_ktnode_deleted_homes(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_kt_ffi_fn_method_ktnode_export_csv(`ptr`: Long,`listId`: RustBuffer.ByValue,`spanish`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_kt_ffi_fn_method_ktnode_home(`ptr`: Long,`listId`: RustBuffer.ByValue,`today`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1159,6 +1165,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_kt_ffi_fn_method_ktnode_home_unreadable(`ptr`: Long,`listId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    external fun uniffi_kt_ffi_fn_method_ktnode_merge_backup(`ptr`: Long,`backup`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_kt_ffi_fn_method_ktnode_restore_log(`ptr`: Long,`listId`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_kt_ffi_fn_method_ktnode_set_log(`ptr`: Long,`listId`: RustBuffer.ByValue,`logId`: RustBuffer.ByValue,`day`: RustBuffer.ByValue,`today`: RustBuffer.ByValue,`amount`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1612,7 +1620,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_kt_ffi_checksum_method_ktnode_delete_thing() and 0xFFFF) != 23158) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_kt_ffi_checksum_method_ktnode_export_csv() and 0xFFFF) != 29791) {
+    if ((lib.uniffi_kt_ffi_checksum_method_ktnode_deleted_homes() and 0xFFFF) != 650) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_kt_ffi_checksum_method_ktnode_export_csv() and 0xFFFF) != 49482) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_kt_ffi_checksum_method_ktnode_home() and 0xFFFF) != 51228) {
@@ -1622,6 +1633,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_kt_ffi_checksum_method_ktnode_home_unreadable() and 0xFFFF) != 35814) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_kt_ffi_checksum_method_ktnode_merge_backup() and 0xFFFF) != 45083) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_kt_ffi_checksum_method_ktnode_restore_log() and 0xFFFF) != 37252) {
@@ -3268,9 +3282,17 @@ public interface KtNodeInterface {
     fun `deleteThing`(`listId`: kotlin.String, `thingId`: kotlin.String, `undo`: kotlin.Boolean)
     
     /**
-     * The log as CSV (day, thing, kind, room, amount, note, by): one line per time done or bought.
+     * Deleted homes (cold UX review U-K4: "Deleted homes" with Put back), each with how many times were logged in
+     * it; put one back with `restore_list`.
      */
-    fun `exportCsv`(`listId`: kotlin.String): kotlin.String
+    fun `deletedHomes`(): List<DeletedHomeItem>
+    
+    /**
+     * The log as CSV (day, thing, kind, room, amount, note, by): one line per time done or bought.
+     * `spanish`: headers and kinds in Spanish and ";" between cells (Excel in Spanish splits on ";"; U-K8). The file
+     * starts with a UTF-8 byte order mark so Excel reads "Baño" as written.
+     */
+    fun `exportCsv`(`listId`: kotlin.String, `spanish`: kotlin.Boolean): kotlin.String
     
     /**
      * The home list on `today`, sorted (late first, then today, this week, later, not known yet).
@@ -3286,6 +3308,12 @@ public interface KtNodeInterface {
      * How many log entries could not be read (another app wrote values this one refuses; round 5, S4).
      */
     fun `homeUnreadable`(`listId`: kotlin.String): kotlin.UInt
+    
+    /**
+     * Restore a backup on a device already in use (cold UX review U-K2): its homes' things and times are added to
+     * the homes here with the same names (new homes for the others); the same file twice adds nothing.
+     */
+    fun `mergeBackup`(`backup`: kotlin.ByteArray, `password`: kotlin.String?): MergedItem
     
     /**
      * Undo a delete: the entry as `home_log` showed it.
@@ -4863,16 +4891,36 @@ open class KtNode: Disposable, AutoCloseable, KtNodeInterface
 
     
     /**
+     * Deleted homes (cold UX review U-K4: "Deleted homes" with Put back), each with how many times were logged in
+     * it; put one back with `restore_list`.
+     */override fun `deletedHomes`(): List<DeletedHomeItem> {
+            return FfiConverterSequenceTypeDeletedHomeItem.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_kt_ffi_fn_method_ktnode_deleted_homes(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The log as CSV (day, thing, kind, room, amount, note, by): one line per time done or bought.
+     * `spanish`: headers and kinds in Spanish and ";" between cells (Excel in Spanish splits on ";"; U-K8). The file
+     * starts with a UTF-8 byte order mark so Excel reads "Baño" as written.
      */
-    @Throws(KtException::class)override fun `exportCsv`(`listId`: kotlin.String): kotlin.String {
+    @Throws(KtException::class)override fun `exportCsv`(`listId`: kotlin.String, `spanish`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(KtException) { _status ->
     UniffiLib.uniffi_kt_ffi_fn_method_ktnode_export_csv(
         it,
         
-        FfiConverterString.lower(`listId`),_status)
+        FfiConverterString.lower(`listId`),
+        FfiConverterBoolean.lower(`spanish`),_status)
 }
     }
     )
@@ -4929,6 +4977,26 @@ open class KtNode: Disposable, AutoCloseable, KtNodeInterface
         it,
         
         FfiConverterString.lower(`listId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Restore a backup on a device already in use (cold UX review U-K2): its homes' things and times are added to
+     * the homes here with the same names (new homes for the others); the same file twice adds nothing.
+     */
+    @Throws(KtException::class)override fun `mergeBackup`(`backup`: kotlin.ByteArray, `password`: kotlin.String?): MergedItem {
+            return FfiConverterTypeMergedItem.lift(
+    callWithHandle {
+    uniffiRustCallWithError(KtException) { _status ->
+    UniffiLib.uniffi_kt_ffi_fn_method_ktnode_merge_backup(
+        it,
+        
+        FfiConverterByteArray.lower(`backup`),
+        FfiConverterOptionalString.lower(`password`),_status)
 }
     }
     )
@@ -5156,6 +5224,47 @@ public object FfiConverterTypeChangeItem: FfiConverterRustBuffer<ChangeItem> {
             FfiConverterULong.write(value.`atMs`, buf)
             FfiConverterLong.write(value.`cents`, buf)
             FfiConverterString.write(value.`currency`, buf)
+    }
+}
+
+
+
+data class DeletedHomeItem (
+    var `list`: ListItem
+    , 
+    /**
+     * Times logged in it.
+     */
+    var `times`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeletedHomeItem: FfiConverterRustBuffer<DeletedHomeItem> {
+    override fun read(buf: ByteBuffer): DeletedHomeItem {
+        return DeletedHomeItem(
+            FfiConverterTypeListItem.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeletedHomeItem) = (
+            FfiConverterTypeListItem.allocationSize(value.`list`) +
+            FfiConverterUInt.allocationSize(value.`times`)
+    )
+
+    override fun write(value: DeletedHomeItem, buf: ByteBuffer) {
+            FfiConverterTypeListItem.write(value.`list`, buf)
+            FfiConverterUInt.write(value.`times`, buf)
     }
 }
 
@@ -5904,6 +6013,55 @@ public object FfiConverterTypeLogItem: FfiConverterRustBuffer<LogItem> {
             FfiConverterString.write(value.`editedBy`, buf)
             FfiConverterULong.write(value.`atMs`, buf)
             FfiConverterULong.write(value.`byPeer`, buf)
+    }
+}
+
+
+
+data class MergedItem (
+    /**
+     * Homes made for the backup's homes that had no namesake here.
+     */
+    var `homes`: kotlin.UInt
+    , 
+    /**
+     * Times (log entries) added, and those already here.
+     */
+    var `added`: kotlin.UInt
+    , 
+    var `same`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMergedItem: FfiConverterRustBuffer<MergedItem> {
+    override fun read(buf: ByteBuffer): MergedItem {
+        return MergedItem(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MergedItem) = (
+            FfiConverterUInt.allocationSize(value.`homes`) +
+            FfiConverterUInt.allocationSize(value.`added`) +
+            FfiConverterUInt.allocationSize(value.`same`)
+    )
+
+    override fun write(value: MergedItem, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`homes`, buf)
+            FfiConverterUInt.write(value.`added`, buf)
+            FfiConverterUInt.write(value.`same`, buf)
     }
 }
 
@@ -7585,6 +7743,34 @@ public object FfiConverterSequenceTypeChangeItem: FfiConverterRustBuffer<List<Ch
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeChangeItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDeletedHomeItem: FfiConverterRustBuffer<List<DeletedHomeItem>> {
+    override fun read(buf: ByteBuffer): List<DeletedHomeItem> {
+        val len = buf.getInt()
+        return List<DeletedHomeItem>(len) {
+            FfiConverterTypeDeletedHomeItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeletedHomeItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeletedHomeItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeletedHomeItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeletedHomeItem.write(it, buf)
         }
     }
 }

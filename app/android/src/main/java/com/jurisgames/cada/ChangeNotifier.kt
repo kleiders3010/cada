@@ -72,17 +72,5 @@ object ChangeNotifier {
     private const val JOINS = "joins"
 
     /** "Sam added milk, eggs and completed bread; Alex added apples", "Kim joined". */
-    fun describe(cs: List<ChangeItem>): String =
-        cs.groupBy { it.who }.entries.joinToString("; ") { (who, xs) ->
-            // U-S11: the engine's fallback name is English.
-            val name = if (who == "Someone") tr("Someone") else who
-            // Sobres U-S2 in Cada: what someone did or bought reads "Ana: Sheets, Shampoo".
-            val logged = xs.filter { it.kind == "logged" }
-            val rest = xs.filter { it.kind != "logged" }
-            listOfNotNull(
-                logged.takeIf { it.isNotEmpty() }?.let { es -> name + ": " + es.map { it.title }.distinct().joinToString(", ") },
-                rest.takeIf { it.isNotEmpty() }?.let { rs -> name + " " + rs.groupBy { it.kind }.entries.joinToString(tr(" and ")) { (kind, ys) ->
-                    if (kind == "joined") tr("joined") else tr(kind) + " " + ys.joinToString(", ") { it.title } } },
-            ).joinToString("; ")
-        }
+    fun describe(cs: List<ChangeItem>): String = com.jurisgames.cada.ui.describeChanges(cs) // shared with the desktop tray (U-K7)
 }

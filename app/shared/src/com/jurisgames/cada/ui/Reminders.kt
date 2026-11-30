@@ -66,6 +66,36 @@ fun dueSummary(things: List<ThingItem>): String? {
     return if (due.size == 1) tr("Due today: {names}", "names" to names) else tr("{n} things are due: {names}", "n" to due.size, "names" to names)
 }
 
+/** "Sam: Change the sheets, Shampoo", "Kim joined": what others did, for a notification (phone and desktop tray). */
+fun describeChanges(cs: List<com.jurisgames.cada.core.ChangeItem>): String =
+    cs.groupBy { it.who }.entries.joinToString("; ") { (who, xs) ->
+        // U-S11: the engine's fallback name is English.
+        val name = if (who == "Someone") tr("Someone") else who
+        // Sobres U-S2 in Cada: what someone did or bought reads "Ana: Sheets, Shampoo".
+        val logged = xs.filter { it.kind == "logged" }
+        val rest = xs.filter { it.kind != "logged" }
+        listOfNotNull(
+            logged.takeIf { it.isNotEmpty() }?.let { es -> name + ": " + es.map { it.title }.distinct().joinToString(", ") },
+            rest.takeIf { it.isNotEmpty() }?.let { rs -> name + " " + rs.groupBy { it.kind }.entries.joinToString(tr(" and ")) { (kind, ys) ->
+                if (kind == "joined") tr("joined") else tr(kind) + " " + ys.joinToString(", ") { it.title } } },
+        ).joinToString("; ")
+    }
+
+/**
+ * The desktop's daily reminder (U-K7): once a day, at the chosen time or the first minute after it while the app
+ * runs, the same summary the phone shows. Returns the text to show, or null; remembers the day it was shown.
+ */
+fun desktopReminderDue(node: com.jurisgames.cada.core.KtNode, nowMin: Int, today: String): String? {
+    val dir = node.dataDir()
+    val p = ReminderPrefs.read(dir)
+    if (!p.daily || nowMin < p.at) return null
+    val mark = File(dir, "ui-reminder-shown")
+    if (runCatching { mark.readText().trim() }.getOrNull() == today) return null
+    mark.writeText(today)
+    val things = node.lists().flatMap { l -> runCatching { node.home(l.id, today).things }.getOrDefault(emptyList()) }
+    return dueSummary(things)
+}
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun TimeDialog(min: Int, onPick: (Int) -> Unit, onClose: () -> Unit) {
@@ -81,6 +111,7 @@ fun TimeDialog(min: Int, onPick: (Int) -> Unit, onClose: () -> Unit) {
 fun timeText(min: Int): String = "%02d:%02d".format(min / 60, min % 60)
 
 /** Once something was logged, the home list offers the daily reminder in one line; only a yes asks the phone. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ReminderOffer(env: Env) {
     val ask = PhoneHooks.askNotifications ?: return
@@ -88,11 +119,15 @@ fun ReminderOffer(env: Env) {
     var p by remember(env.version) { mutableStateOf(ReminderPrefs.read(dir)) }
     if (p.offered) return
     fun put(n: ReminderPrefs) { p = n; n.write(dir); PhoneHooks.onRemindersChanged?.invoke() }
+    var pickTime by remember { mutableStateOf(false) }
+    if (pickTime) TimeDialog(p.at, onPick = { p = p.copy(at = it) }, onClose = { pickTime = false })
     androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("reminderOffer")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(tr("Cada can tell you each morning what is due."))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // U-K16 (APP-RULES 278): the offer says its time and lets it be changed in place
+            Text(tr("Cada can tell you at {time} what is due.", "time" to timeText(p.at)), modifier = Modifier.testTag("offerText"))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.Button(onClick = { put(p.copy(daily = true, offered = true)); ask { env.changed() } }, modifier = Modifier.testTag("offerOn")) { Text(tr("Turn on")) }
+                TextButton(onClick = { pickTime = true }, modifier = Modifier.testTag("offerTime")) { Text(tr("Change time")) }
                 TextButton(onClick = { put(p.copy(offered = true)) }, modifier = Modifier.testTag("offerNo")) { Text(tr("No thanks")) }
             }
         }

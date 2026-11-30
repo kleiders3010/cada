@@ -77,6 +77,11 @@ class MainActivity : ComponentActivity() {
                         if (password == null && com.jurisgames.cada.core.backupNeedsPassword(bytes)) {
                             com.jurisgames.cada.ui.PendingRestore.bytes = bytes
                             null
+                        } else if (!node.isPristine()) {
+                            // U-K2: this phone is already in use: the backup's homes and times are added to what is here
+                            val r = node.mergeBackup(bytes, password)
+                            com.jurisgames.cada.ui.Notice.text = com.jurisgames.cada.ui.mergedText(r)
+                            null
                         } else app.restoreFrom(bytes, password)
                     }
                     if (restored != null) {
@@ -128,7 +133,7 @@ class MainActivity : ComponentActivity() {
                 // Only the export being shared stays (round 5, S9): older copies of the whole home go first.
                 val dir = java.io.File(cacheDir, "exports").apply { listFiles()?.forEach { it.delete() }; mkdirs() }
                 val file = java.io.File(dir, com.jurisgames.cada.core.exportFileStem(l.name) + ".csv")
-                file.writeText(node.exportCsv(l.id))
+                file.writeText(node.exportCsv(l.id, com.jurisgames.cada.ui.Lang.spanish))
                 val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
                 val send = Intent(Intent.ACTION_SEND).setType("text/csv")
                     .putExtra(Intent.EXTRA_SUBJECT, l.name)
@@ -137,11 +142,11 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent.createChooser(send, tr("Export {name}", "name" to l.name)))
             })
             // Only someone with a shared list is told about shared lists (cold UX review U-T5).
-            var blocked by remember { mutableStateOf(app.node.groups().any { !it.personal } && BackgroundCheck.shouldExplain(this@MainActivity)) }
+            var blocked by remember { mutableStateOf((app.node.groups().any { !it.personal } || app.node.devices().size > 1) && BackgroundCheck.shouldExplain(this@MainActivity)) }
             if (blocked) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { blocked = false },
                 title = { androidx.compose.material3.Text(tr("Updates only while the app is open")) },
-                text = { androidx.compose.material3.Text(tr("This phone is stopping Cada from syncing in the background, so shared homes only update while the app is open. To fix it, allow background activity for Cada in its battery settings.")) },
+                text = { androidx.compose.material3.Text(tr("This phone is stopping Cada from syncing in the background, so shared homes and your other devices only update while the app is open. To fix it, allow background activity for Cada in its battery settings.")) },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = { blocked = false; BackgroundCheck.openSettings(this@MainActivity) }, modifier = androidx.compose.ui.Modifier.testTag("bgSettings")) {
                         androidx.compose.material3.Text(tr("Battery settings"))

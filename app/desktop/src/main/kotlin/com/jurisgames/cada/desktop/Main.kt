@@ -55,14 +55,18 @@ fun restoreNode(old: KtNode, backup: ByteArray, password: String? = null): Resul
 
 private fun isWindows() = System.getProperty("os.name").lowercase().contains("win")
 
-/** The tray icon: a plain check-mark disc (drawn, no image files). */
+/** The tray icon: Cada's own mark, an orange disc with a circular arrow around a check (U-K18, APP-RULES 281). */
 private object TrayIcon : Painter() {
     override val intrinsicSize = Size(64f, 64f)
     override fun DrawScope.onDraw() {
-        drawCircle(Color(0xFF3F6FD8))
+        drawCircle(Color(0xFFE8731A))
         val w = size.width
-        drawLine(Color.White, Offset(w * 0.28f, w * 0.52f), Offset(w * 0.44f, w * 0.68f), strokeWidth = w * 0.1f)
-        drawLine(Color.White, Offset(w * 0.44f, w * 0.68f), Offset(w * 0.74f, w * 0.34f), strokeWidth = w * 0.1f)
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.08f)
+        drawArc(Color.White, startAngle = -60f, sweepAngle = 290f, useCenter = false, topLeft = Offset(w * 0.18f, w * 0.18f), size = Size(w * 0.64f, w * 0.64f), style = stroke)
+        drawLine(Color.White, Offset(w * 0.66f, w * 0.12f), Offset(w * 0.68f, w * 0.30f), strokeWidth = w * 0.08f)
+        drawLine(Color.White, Offset(w * 0.68f, w * 0.30f), Offset(w * 0.50f, w * 0.30f), strokeWidth = w * 0.08f)
+        drawLine(Color.White, Offset(w * 0.36f, w * 0.50f), Offset(w * 0.46f, w * 0.60f), strokeWidth = w * 0.08f)
+        drawLine(Color.White, Offset(w * 0.46f, w * 0.60f), Offset(w * 0.64f, w * 0.40f), strokeWidth = w * 0.08f)
     }
 }
 
@@ -88,23 +92,37 @@ fun main(args: Array<String>) {
     application {
         var node by remember { mutableStateOf(first) }
         fun restoreInto(bytes: ByteArray, password: String?) {
+            // U-K2: a computer already in use keeps its homes and gets the backup's things and times added
+            if (!node.isPristine()) {
+                com.jurisgames.cada.ui.Notice.text = runCatching { node.mergeBackup(bytes, password) }
+                    .fold({ com.jurisgames.cada.ui.mergedText(it) }, { com.jurisgames.cada.ui.userError(it, tr("Restore failed")) })
+                return
+            }
             node = restoreNode(node, bytes, password).getOrElse { e ->
-                System.err.println("restore failed: ${e.message}") // prototype: no error UI yet
+                // U-K11: a failed restore says why, on screen
+                com.jurisgames.cada.ui.Notice.text = com.jurisgames.cada.ui.userError(e, tr("Restore failed"))
                 openNode()
             }
             node.startLive()
         }
         var visible by remember { mutableStateOf(!background) }
         val trayState = androidx.compose.ui.window.rememberTrayState()
-        // Reminders (§12): the tray app shows them when they're due.
+        // U-K7: the computer reminds too: the daily summary of what is due (the same choice as the phone, in the home
+        // menu's Reminders) and, when Settings says so, what others logged.
+        com.jurisgames.cada.ui.PhoneHooks.notificationsEnabled = { true }
+        com.jurisgames.cada.ui.PhoneHooks.askNotifications = { done -> done() }
         androidx.compose.runtime.LaunchedEffect(Unit) {
-            val shown = mutableSetOf<String>()
             while (true) {
-                val now = System.currentTimeMillis()
-                for (r in node.upcomingReminders()) {
-                    val key = r.listId + "|" + r.taskId + "|" + r.atMs
-                    if (r.atMs.toLong() <= now && shown.add(key)) {
-                        trayState.sendNotification(androidx.compose.ui.window.Notification(r.title, r.listName, androidx.compose.ui.window.Notification.Type.Info))
+                runCatching {
+                    val now = java.time.LocalTime.now()
+                    com.jurisgames.cada.ui.desktopReminderDue(node, now.hour * 60 + now.minute, java.time.LocalDate.now().toString())?.let {
+                        trayState.sendNotification(androidx.compose.ui.window.Notification("Cada", it, androidx.compose.ui.window.Notification.Type.Info))
+                    }
+                    val changes = node.takeChanges()
+                    if (changes.isNotEmpty() && node.settings().notifyChanges) {
+                        for ((_, cs) in changes.groupBy { it.listId.ifEmpty { "group:" + it.groupName } }) {
+                            trayState.sendNotification(androidx.compose.ui.window.Notification(cs.first().listName.ifEmpty { cs.first().groupName }, com.jurisgames.cada.ui.describeChanges(cs), androidx.compose.ui.window.Notification.Type.Info))
+                        }
                     }
                 }
                 kotlinx.coroutines.delay(30_000)
@@ -142,7 +160,15 @@ fun main(args: Array<String>) {
         )
         // Closing the window: stay in the tray and keep syncing, unless background sync is off.
         Window(onCloseRequest = {
-            if (node.settings().syncInBackground) visible = false else quit()
+            if (node.settings().syncInBackground) {
+                visible = false
+                // U-K18 (APP-RULES 277): the first close says once where the app went
+                val told = File(node.dataDir(), "ui-told-tray")
+                if (!told.exists()) {
+                    runCatching { told.writeText("1") }
+                    trayState.sendNotification(androidx.compose.ui.window.Notification("Cada", tr("Cada keeps running in the tray, by the clock, so it can sync and remind you. It starts with the computer; Quit is in its tray menu."), androidx.compose.ui.window.Notification.Type.Info))
+                }
+            } else quit()
         }, visible = visible, title = "Cada") {
             val required = remember(node) {
                 val channel = if (System.getProperty("os.name").lowercase().contains("win")) "windows" else "linux"
@@ -179,7 +205,11 @@ fun main(args: Array<String>) {
             }, onRestoreWith = { bytes, pw -> restoreInto(bytes, pw) }, onExport = { l ->
                 // The activity as a spreadsheet file (one line per time something was done or bought).
                 val dialog = FileDialog(window, tr("Export {name}", "name" to l.name), FileDialog.SAVE).apply { file = "${com.jurisgames.cada.core.exportFileStem(l.name)}.csv"; isVisible = true }
-                dialog.file?.let { File(dialog.directory, it) }?.writeText(node.exportCsv(l.id))
+                // U-K8: in the app's language, said where it went, and a failed write says so
+                dialog.file?.let { File(dialog.directory, it) }?.let { f ->
+                    com.jurisgames.cada.ui.Notice.text = runCatching { f.writeText(node.exportCsv(l.id, com.jurisgames.cada.ui.Lang.spanish)) }
+                        .fold({ tr("Saved “{file}” in {folder}", "file" to f.name, "folder" to (f.parentFile?.name ?: "")) }, { tr("Couldn't save the file") })
+                }
             })
         }
     }

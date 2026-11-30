@@ -33,6 +33,22 @@ pub struct ThingItem {
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
+pub struct DeletedHomeItem {
+    pub list: crate::ListItem,
+    /// Times logged in it.
+    pub times: u32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MergedItem {
+    /// Homes made for the backup's homes that had no namesake here.
+    pub homes: u32,
+    /// Times (log entries) added, and those already here.
+    pub added: u32,
+    pub same: u32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
 pub struct HomeView {
     pub name: String,
     pub things: Vec<ThingItem>,
@@ -233,17 +249,53 @@ impl KtNode {
     }
 
     /// The log as CSV (day, thing, kind, room, amount, note, by): one line per time done or bought.
-    pub fn export_csv(&self, list_id: String) -> Result<String, KtError> {
+    /// `spanish`: headers and kinds in Spanish and ";" between cells (Excel in Spanish splits on ";"; U-K8). The file
+    /// starts with a UTF-8 byte order mark so Excel reads "Baño" as written.
+    pub fn export_csv(&self, list_id: String, spanish: bool) -> Result<String, KtError> {
         let l = self.list(&list_id)?;
         let things: std::collections::BTreeMap<String, (String, String)> =
             self.app.read(&l, |d| t::things(d).into_iter().map(|x| (x.id, (x.kind, x.room))).collect()).map_err(fail)?;
         let q = csv_cell;
-        let mut out = String::from("day,thing,kind,room,amount,note,by\n");
+        let (sep, head, todo, tobuy) = if spanish {
+            (";", "Día;Qué;Tipo;Lugar;Cantidad;Nota;Quién", "Para hacer", "Para comprar")
+        } else {
+            (",", "Day,Thing,Kind,Room,Amount,Note,By", "To do", "To buy")
+        };
+        let mut out = String::from("\u{FEFF}");
+        out.push_str(head);
+        out.push('\n');
         for x in self.home_log(list_id, None)? {
             let (kind, room) = things.get(&x.thing_id).cloned().unwrap_or_default();
-            out.push_str(&[q(&x.day), q(&x.thing_name), q(&kind), q(&room), q(&x.amount), q(&x.note), q(&x.by)].join(","));
+            let kind = match kind.as_str() { "do" => todo, "buy" => tobuy, _ => "" };
+            out.push_str(&[q(&x.day), q(&x.thing_name), q(kind), q(&room), q(&x.amount), q(&x.note), q(&x.by)].join(sep));
             out.push('\n');
         }
         Ok(out)
+    }
+
+    /// Deleted homes (cold UX review U-K4: "Deleted homes" with Put back), each with how many times were logged in
+    /// it; put one back with `restore_list`.
+    pub fn deleted_homes(&self) -> Vec<DeletedHomeItem> {
+        self.app
+            .deleted_lists()
+            .into_iter()
+            .map(|l| {
+                let n = self.app.read(&l, |d| t::logs(d).len()).unwrap_or(0) as u32;
+                DeletedHomeItem { list: self.list_item(l), times: n }
+            })
+            .collect()
+    }
+
+    /// Restore a backup on a device already in use (cold UX review U-K2): its homes' things and times are added to
+    /// the homes here with the same names (new homes for the others); the same file twice adds nothing.
+    pub fn merge_backup(&self, backup: Vec<u8>, password: Option<String>) -> Result<MergedItem, KtError> {
+        let b = match kt_engine::replica::backup::open_with(&backup, password.as_deref()) {
+            Ok(b) => b,
+            Err(_) if kt_engine::replica::backup::needs_password(&backup) => return Err(fail(kt_engine::replica::backup::WRONG_PASSWORD)),
+            Err(_) => return Err(fail("This isn't a Cada backup file.")),
+        };
+        let (homes, added, same) = self.app.merge_backup(&b).map_err(fail)?;
+        self.notify();
+        Ok(MergedItem { homes: homes as u32, added: added as u32, same: same as u32 })
     }
 }

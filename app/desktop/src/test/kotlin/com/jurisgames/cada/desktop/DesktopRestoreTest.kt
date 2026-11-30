@@ -44,12 +44,12 @@ class DesktopRestoreTest {
         rule.onNodeWithTag("restore").performClick()
         rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("list-Diary")).fetchSemanticsNodes().isNotEmpty() }
         check(rule.onAllNodes(hasTestTag("restoredInfo")).fetchSemanticsNodes().isNotEmpty())
-        check(rule.onAllNodes(hasTestTag("restore")).fetchSemanticsNodes().isEmpty()) { "no restore offer once there are lists" }
+        check(rule.onAllNodes(hasTestTag("restore")).fetchSemanticsNodes().isNotEmpty()) { "Restore stays once there are homes (APP-RULES 273, U-K2)" }
         val n = node.value
         check(n.displayName() == "Alex")
         check(n.home(n.lists().first { it.name == "Diary" }.id, "2026-11-20").things.single().name == "private note")
-        // The CSV export through the bridge starts with its header.
-        check(n.exportCsv(n.lists().first { it.name == "Diary" }.id).startsWith("day,thing,kind,room,amount,note,by"))
+        // The CSV export through the bridge starts with a byte order mark and its header in the app's language (U-K8).
+        check(n.exportCsv(n.lists().first { it.name == "Diary" }.id, false).startsWith("﻿Day,Thing,Kind,Room,Amount,Note,By")) // pinned: the English header (U-K8)
     }
 
     @Test

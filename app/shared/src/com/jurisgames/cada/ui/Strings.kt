@@ -53,11 +53,15 @@ val CORE_WORDS: Map<String?, String> = mapOf(
 fun shortName(s: String): String = s.replace(".", "")
 
 /** The other device's account summary ("Ana's phone · 2 lists (Groceries, Chores)") is made in its language. */
-fun trSummary(s: String): String = if (!Lang.spanish) s else s
-    .replace("no lists yet", "todavía sin listas")
-    .replace(Regex("""\b1 list \("""), "1 lista (")
-    .replace(Regex("""\b(\d+) lists \("""), "$1 listas (")
-    .replace("a device", "un dispositivo")
+fun trSummary(s: String): String {
+    // an older Cada on the other device still says "lists" (U-K9)
+    val en = s.replace("no lists yet", "no homes yet").replace(Regex("""\b1 list \("""), "1 home (").replace(Regex("""\b(\d+) lists \("""), "$1 homes (")
+    return if (!Lang.spanish) en else en
+        .replace("no homes yet", "todavía sin casas")
+        .replace(Regex("""\b1 home \("""), "1 casa (")
+        .replace(Regex("""\b(\d+) homes \("""), "$1 casas (")
+        .replace("a device", "un dispositivo")
+}
 
 val ES: Map<String, String> = mapOf(
     "1 entry could not be read (made by a different app) and counts nowhere" to "1 registro no se pudo leer (lo hizo otra app) y no cuenta en ningún lado",
@@ -73,15 +77,12 @@ val ES: Map<String, String> = mapOf(
     "Backup saved" to "Copia guardada",
     "Couldn't save the backup" to "No se pudo guardar la copia",
     "Not a Cada file" to "No es un archivo de Cada",
-    "Tell me when someone adds an entry" to "Avisarme cuando alguien anota algo",
+    "Tell me when someone logs something" to "Avisarme cuando alguien anota algo",
     "Or" to "O",
-    "Link to my own other phone or computer" to "Vincular con mi otro teléfono o computadora",
     "Undo someone's changes…" to "Deshacer cambios de alguien…",
     "Invite made. Waiting for someone to join." to "Invitación creada. Esperando que alguien se una.",
     "Show invite" to "Ver invitación",
     "Delete {name} for everyone?" to "¿Borrar {name} para todos?",
-    "It is shared: it goes from every device that joined it, with all its entries." to "Está compartido: se borra de todos los dispositivos que se unieron, con todos sus movimientos.",
-    "It goes from {people}'s devices too, with all its entries." to "También se borra de los dispositivos de {people}, con todos sus movimientos.",
     "Delete for everyone" to "Borrar para todos",
     "Someone" to "Alguien",
     "OK" to "OK",
@@ -98,10 +99,6 @@ val ES: Map<String, String> = mapOf(
     "the others last synced {when}" to "los demás sincronizaron por última vez {when}",
     "the others haven't synced yet" to "los demás todavía no sincronizaron",
     "Sent" to "Enviado",
-    "Link another device" to "Vincular otro dispositivo",
-    "On your other device, open ☰ › Link to my other device, then enter this code or scan it." to "En tu otro dispositivo abrí ☰ › Vincular con mi otro dispositivo y escribí este código o escanealo.",
-    "Your devices ({n}) · Link another device" to "Tus dispositivos ({n}) · Vincular otro",
-    "Link to my other device" to "Vincular con mi otro dispositivo",
     "This is a device link code, not an invite. Open ☰ › Link to my other device." to "Esto es un código para vincular un dispositivo, no una invitación. Abrí ☰ › Vincular con mi otro dispositivo.",
     "Undo recent changes" to "Deshacer cambios recientes",
     "Last hour" to "Última hora",
@@ -122,8 +119,6 @@ val ES: Map<String, String> = mapOf(
     "Remove password" to "Quitar la contraseña",
     "Your backup has a password" to "Tu copia tiene contraseña",
     "That password doesn't open this backup." to "Esa contraseña no abre esta copia.",
-    "wrong backup password" to "Contraseña de la copia incorrecta",
-    "password too short" to "La contraseña es muy corta", // built: the engine's message, matched in userError
     "Restore" to "Restaurar",
     "Change it" to "Cambiarla",
     "Set one" to "Poner una",
@@ -143,7 +138,6 @@ val ES: Map<String, String> = mapOf(
     "Remove" to "Quitar",
     "Deleted {name}" to "Se borró {name}",
     "Couldn't share" to "No se pudo compartir",
-    "Couldn't save" to "No se pudo guardar",
     "Rename" to "Cambiar nombre",
     "Color and icon" to "Color e ícono",
     "Shared with " to "Compartido con ",
@@ -202,8 +196,6 @@ val ES: Map<String, String> = mapOf(
     "What happened, or what would make it better?" to "¿Qué pasó, o qué la haría mejor?",
     "Your email, if you'd like an answer (optional)" to "Tu email, si querés una respuesta (opcional)",
     "Include technical details" to "Incluir detalles técnicos",
-    "Sync state, relays, storage sizes, app version and system. Never your budget, entries or names." to
-        "Estado de la sincronización, relays, tamaños guardados, versión de la app y sistema. Nunca tu presupuesto, movimientos ni nombres.",
 
     // sharing, joining, linking devices
     "Join a shared list" to "Unirme a una lista compartida",
@@ -218,14 +210,9 @@ val ES: Map<String, String> = mapOf(
     "Asked to join {group} (from {who}). You're let in as soon as they're online." to
         "Pediste entrar a {group} (de {who}). Entrás apenas esa persona esté conectada.",
     "That code didn't work. Check it with the person who sent it." to "Ese código no funcionó. Revisalo con quien te lo mandó.",
-    "On your other device, open ☰ › Link this device, then enter this code or scan it." to
-        "En tu otro dispositivo abrí ☰ › Vincular este dispositivo y escribí este código o escanealo.",
     "Invite to {name}" to "Invitar a {name}",
-    "Anyone with this link or code can open this budget and join, until it expires. Share it only with the people you invite." to
-        "Cualquiera con este enlace o código puede abrir este presupuesto y unirse, hasta que venza. Compartilo solo con quienes invitás.",
     "Your name" to "Tu nombre",
     "Linking: this device joins your other one as soon as it's online" to "Vinculando: este dispositivo se une al otro apenas esté conectado",
-    "Restore from a backup" to "Restaurar desde una copia",
     "Update" to "Actualizar",
     "A newer version is available to use certain features" to "Hay una versión nueva para usar algunas funciones",
     "Version {v} is available" to "Ya está la versión {v}",
@@ -242,8 +229,6 @@ val ES: Map<String, String> = mapOf(
     "Show QR code" to "Mostrar código QR",
     "Works until {date}" to "Sirve hasta el {date}",
     "Looking…" to "Buscando…",
-    "Linking gives that device everything: all the budgets on this device, and a place in every budget you share. Only go on if you made this code yourself on your other device." to
-        "Vincular le da todo a ese dispositivo: todos los presupuestos de este dispositivo y un lugar en cada presupuesto que compartís. Seguí solo si hiciste este código vos en tu otro dispositivo.",
     "It calls itself “{name}” ({summary})" to "Se llama a sí mismo “{name}” ({summary})",
     "For safety, a device is linked only with the code shown on your other device: type it or scan it here." to
         "Por seguridad, un dispositivo se vincula solo con el código que muestra tu otro dispositivo: escribilo o escanealo acá.",
@@ -254,7 +239,6 @@ val ES: Map<String, String> = mapOf(
     "Code or link from your other device" to "Código o enlace de tu otro dispositivo",
     "Scan QR code" to "Escanear código QR",
     // messages from the core
-    "no link code found for these words: check them, or it may have expired" to "No hay un código de vínculo con esas palabras: revisalas, o puede haber vencido", // built: the engine's message, matched in userError
 
     // undo someone's changes
     "Undo someone's changes" to "Deshacer los cambios de alguien",
@@ -280,12 +264,8 @@ val ES: Map<String, String> = mapOf(
     "Share invite" to "Compartir invitación",
     "Export {name}" to "Exportar {name}",
     "Updates only while the app is open" to "Solo se actualiza con la app abierta",
-    "This phone is stopping Tasks from syncing in the background, so shared lists only update while the app is open. To fix it, allow background activity for Tasks in its battery settings." to
-        "Este teléfono no deja que Tasks se sincronice en segundo plano, así que las listas compartidas solo se actualizan con la app abierta. Para arreglarlo, permití la actividad en segundo plano de Tasks en sus ajustes de batería.",
     "Battery settings" to "Ajustes de batería",
     "Not now" to "Ahora no",
-    "Allow Tasks to set alarms so reminders ring exactly when you asked. Without it they still come, maybe a few minutes late." to
-        "Permití que Tasks ponga alarmas para que los recordatorios suenen justo a la hora pedida. Sin eso igual llegan, quizás unos minutos tarde.",
     "Reminders" to "Recordatorios",
     "Sync now" to "Sincronizar ahora",
     "Quit" to "Salir",
@@ -323,7 +303,7 @@ val ES: Map<String, String> = mapOf(
     ". The {n} homes on this device are added to them." to ". Las {n} casas de este dispositivo se suman a ellos.",
     "Anyone with this link or code can open this home and join, until it expires. Share it only with the people you invite." to "Cualquiera con este enlace o código puede abrir esta casa y unirse, hasta que venza. Compartilo solo con las personas que invitás.",
     "Linking gives that device everything: all the homes on this device, and a place in every home you share. Only go on if you made this code yourself on your other device." to "Vincular le da todo a ese dispositivo: todas las casas de este dispositivo y un lugar en cada casa que compartís. Seguí solo si hiciste este código vos en tu otro dispositivo.",
-    "This phone is stopping Cada from syncing in the background, so shared homes only update while the app is open. To fix it, allow background activity for Cada in its battery settings." to "Este teléfono no deja que Cada sincronice en segundo plano, así que las casas compartidas solo se actualizan con la app abierta. Para arreglarlo, permití la actividad en segundo plano de Cada en los ajustes de batería.",
+    "This phone is stopping Cada from syncing in the background, so shared homes and your other devices only update while the app is open. To fix it, allow background activity for Cada in its battery settings." to "Este teléfono no deja que Cada sincronice en segundo plano, así que las casas compartidas y tus otros dispositivos solo se actualizan con la app abierta. Para arreglarlo, permití la actividad en segundo plano de Cada en los ajustes de batería.",
     "Sync state, relays, storage sizes, app version and system. Never your home, entries or names." to "Estado de sincronización, relays, tamaños, versión de la app y sistema. Nunca tu casa, tus registros ni nombres.",
     "Your name (so the others know who did what)" to "Tu nombre (para que los demás sepan quién hizo qué)",
     "This is an invite to a home, not a device link. Open ☰ › Join a shared home." to "Esto es una invitación a una casa, no un vínculo de dispositivo. Abrí ☰ › Unirme a una casa compartida.",
@@ -379,13 +359,10 @@ val ES: Map<String, String> = mapOf(
     "every {n} months" to "cada {n} meses",
     "every {n} years" to "cada {n} años",
     "Done today: {name}" to "Hecho hoy: {name}",
-    "Bought today: {name}" to "Comprado hoy: {name}",
     "Bought {name} today" to "Compraste {name} hoy",
     "{name}: logged {day}" to "{name}: anotado {day}",
-    "Removed {day}" to "Se quitó {day}",
-    "Remove {day}" to "Quitar {day}",
-    "Set to {every}" to "Puesto {every}",
-    "Set to {every}; you usually do it {learned}" to "Puesto {every}; en general lo hacés {learned}",
+    "Set to {every}" to "Frecuencia: {every}",
+    "Set to {every}; you usually do it {learned}" to "Frecuencia: {every}; en general lo hacés {learned}",
     "Learned from your log: {every}" to "Aprendido de lo que anotaste: {every}",
     "Bought on another day…" to "Lo compré otro día…",
     "Done on another day…" to "Lo hice otro día…",
@@ -420,7 +397,6 @@ val ES: Map<String, String> = mapOf(
     "Bedroom" to "Dormitorio",
     "Bathroom" to "Baño",
     "Kitchen" to "Cocina",
-    "Cada can tell you each morning what is due." to "Cada te puede avisar cada mañana qué toca.",
     "Turn on" to "Activar",
     "No thanks" to "No, gracias",
     "Each day, what is due" to "Cada día, lo que toca",
@@ -431,4 +407,59 @@ val ES: Map<String, String> = mapOf(
     "Due today: {names}" to "Toca hoy: {names}",
     "{n} things are due: {names}" to "Tocan {n} cosas: {names}",
     "and {n} more" to "y {n} más",
+    // Cada cold UX review 2026-11-30 (U-K1..U-K21)
+    "Change this time" to "Cambiar esta vez",
+    "How much you bought" to "Cuánto compraste",
+    "1 time logged" to "1 vez anotada",
+    "{n} times logged" to "{n} veces anotadas",
+    "Added 1 time from the backup" to "Se agregó 1 vez desde la copia",
+    "Added {n} times from the backup" to "Se agregaron {n} veces desde la copia",
+    "Added {n} times from the backup ({h} new homes)" to "Se agregaron {n} veces desde la copia ({h} casas nuevas)",
+    "Nothing new in that backup: everything in it is already here" to "Nada nuevo en esa copia: todo lo que tiene ya está acá",
+    "Another device" to "Otro dispositivo",
+    "This device" to "Este dispositivo",
+    "{name} (this device)" to "{name} (este dispositivo)",
+    "that device" to "ese dispositivo",
+    "Your devices" to "Tus dispositivos",
+    "Your devices ({n})" to "Tus dispositivos ({n})",
+    "These devices have your homes and get every change." to "Estos dispositivos tienen tus casas y reciben cada cambio.",
+    "Remove {name}?" to "¿Quitar {name}?",
+    "It stops getting new changes. What it already has stays on it until it is reset or Cada is uninstalled there." to "Deja de recibir cambios nuevos. Lo que ya tiene queda ahí hasta que se restablezca o se desinstale Cada en ese dispositivo.",
+    "Removed {name}" to "Se quitó {name}",
+    "Couldn't remove it. Try again." to "No se pudo quitar. Probá de nuevo.",
+    "Bought today" to "Comprado hoy",
+    "Done today" to "Hecho hoy",
+    "Mark {name} bought today" to "Marcar {name} como comprado hoy",
+    "Mark {name} done today" to "Marcar {name} como hecho hoy",
+    "Cada can tell you at {time} what is due." to "Cada puede avisarte a las {time} lo que toca.",
+    "Change time" to "Cambiar la hora",
+    "Cada counts from the last time. Leave Not yet for anything you'll do from now on." to "Cada cuenta desde la última vez. Dejá Todavía no en lo que vas a empezar a hacer desde ahora.",
+    "When did you last…?" to "¿Cuándo fue la última vez?",
+    "Not yet" to "Todavía no",
+    "A week ago" to "Hace una semana",
+    "A month ago" to "Hace un mes",
+    "Pick a day…" to "Elegir un día…",
+    "Last time" to "Última vez",
+    "Last bought" to "Última compra",
+    "Waiting for a first time" to "Esperando la primera vez",
+    "Left empty, Cada learns it from when you log it." to "Si lo dejás vacío, Cada lo aprende de cuándo lo anotás.",
+    "Type a name" to "Escribí un nombre",
+    "Cada keeps running in the tray, by the clock, so it can sync and remind you. It starts with the computer; Quit is in its tray menu." to "Cada sigue funcionando en la bandeja, junto al reloj, para sincronizar y avisarte. Se abre al prender la computadora; Salir está en su menú de la bandeja.",
+    "Couldn't save the file" to "No se pudo guardar el archivo",
+    "Saved “{file}” in {folder}" to "Se guardó “{file}” en {folder}",
+    "Couldn't save the password. Try again." to "No se pudo guardar la contraseña. Probá de nuevo.",
+    "Share {name}?" to "¿Compartir {name}?",
+    "Everyone you invite sees and logs the same list on their own phone. Nothing is shared until you send the invite." to "Cada persona que invites ve y anota la misma lista en su propio teléfono. No se comparte nada hasta que mandes la invitación.",
+    "Create invite" to "Crear invitación",
+    "Deleted homes" to "Casas borradas",
+    "Nothing here." to "No hay nada acá.",
+    "Put back" to "Recuperar",
+    "Deleted {name} for everyone in {home}" to "Se borró {name} para todos en {home}",
+    "It is shared: it goes from every device that joined it, with the {times} in it." to "Es compartida: se borra de cada dispositivo que se unió, con las {times} que tiene.",
+    "It goes from {people}'s devices too, with the {times} in it." to "Se borra también de los dispositivos de {people}, con las {times} que tiene.",
+    "Removed {day} from {name}" to "Se quitó {day} de {name}",
+    "Remove {day} from {name}" to "Quitar {day} de {name}",
+    "Enter a link code" to "Escribir un código para vincular",
+    "Show a link code" to "Mostrar un código para vincular",
+    "On your other device, open Cada and tap Enter a link code (on its first screen or in its menu), then type this code or scan it." to "En tu otro dispositivo, abrí Cada y tocá Escribir un código para vincular (en su primera pantalla o en su menú), y escribí este código o escanealo.",
 )

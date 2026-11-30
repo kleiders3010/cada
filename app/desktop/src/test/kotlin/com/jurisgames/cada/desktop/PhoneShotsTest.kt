@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -95,7 +97,18 @@ class PhoneShotsTest {
         onAllNodes(hasTestTag("thingDone"))[0].performClick()
         onAllNodes(hasTestTag("addThing"))[0].performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("thingName"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        // U-K20: a typed name and the "Last time" row, as a person sees it while adding
+        onAllNodes(hasTestTag("thingName"))[0].performTextInput(t("Descale the kettle", "Descalcificar la pava"))
+        onAllNodes(hasTestTag("thingEvery"))[0].performTextInput("3")
+        onAllNodes(hasTestTag("thingUnit-months"))[0].performClick()
         shot("3-add")
+        onAllNodes(hasText(t("Cancel", "Cancelar")))[0].performClick()
+        // U-K20: the Ideas sheet, one of the listing's promises
+        onAllNodes(hasTestTag("ideas"))[0].performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("ideasAdd"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        onAllNodes(hasTestTag("idea-Clean the bathroom"))[0].performClick()
+        onAllNodes(hasTestTag("idea-Toothpaste"))[0].performClick()
+        shot("4-ideas")
         n.close()
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }

@@ -56,6 +56,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +94,17 @@ fun dayLabel(d: String): String {
         now -> tr("Today")
         now.minusDays(1) -> tr("Yesterday")
         else -> shortName(DateTimeFormatter.ofPattern(if (x.year == now.year) (if (Lang.spanish) "EEE d MMM" else "EEE MMM d") else (if (Lang.spanish) "d MMM yyyy" else "MMM d, yyyy"), Lang.locale).format(x))
+    }
+}
+
+/** A day inside a sentence (U-K17): "today", "yesterday", else as [dayLabel]. */
+fun dayWord(d: String): String {
+    val x = date(d) ?: return d
+    val now = LocalDate.now()
+    return when (x) {
+        now -> tr("today")
+        now.minusDays(1) -> tr("yesterday")
+        else -> dayLabel(d)
     }
 }
 
@@ -163,7 +177,50 @@ fun nextLine(t: ThingItem): String {
     }
 }
 
-private val BUCKETS = listOf("late" to "Overdue", "today" to "Today", "week" to "This week", "later" to "Later", "none" to "No schedule yet")
+// U-K1: a thing with a frequency that was never logged waits for its first time, apart from those with no schedule
+private val BUCKETS = listOf("late" to "Overdue", "today" to "Today", "week" to "This week", "later" to "Later", "first" to "Waiting for a first time", "none" to "No schedule yet")
+
+/** The heading a thing is listed under (U-K1: "first" = has a frequency, never logged). */
+fun shownBucket(t: ThingItem): String = if (t.bucket == "none" && t.every > 0 && t.count == 0u) "first" else t.bucket
+
+/** "Today", "A week ago", "A month ago" as days before today; null = not yet. */
+private val LAST_CHOICES = listOf("Not yet" to null, "Today" to 0L, "A week ago" to 7L, "A month ago" to 30L)
+
+/** U-K1: when a new thing was last done: Not yet, Today, A week ago, A month ago or a picked day. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LastTimeChips(value: String?, tag: String, onChange: (String?) -> Unit) {
+    var pick by remember { mutableStateOf(false) }
+    if (pick) PickDateDialog(value ?: today(), onPicked = onChange, onClose = { pick = false })
+    val now = LocalDate.now()
+    val presets = LAST_CHOICES.map { (l, d) -> l to d?.let { now.minusDays(it).toString() } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((l, d) in presets) FilterChip(value == d, { onChange(d) }, label = { Text(tr(l)) }, modifier = Modifier.testTag("$tag-$l"))
+        val other = value != null && presets.none { it.second == value }
+        FilterChip(other, { pick = true }, label = { Text(if (other) shortDate(value!!) else tr("Pick a day…")) }, modifier = Modifier.testTag("$tag-pick"))
+    }
+}
+
+/** U-K1: right after Ideas: when was each one last done, so they are due at the right time from the start. */
+@Composable
+private fun FirstTimesDialog(added: List<Pair<String, ThingItem?>>, onDone: (Map<String, String>) -> Unit) {
+    var picked by remember { mutableStateOf(mapOf<String, String>()) }
+    AlertDialog(
+        onDismissRequest = { onDone(picked) },
+        confirmButton = { TextButton(onClick = { onDone(picked) }, modifier = Modifier.testTag("firstTimesDone")) { Text(tr("Done")) } },
+        title = { Text(tr("When did you last…?")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("Cada counts from the last time. Leave Not yet for anything you'll do from now on."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for ((id, t) in added) {
+                    val name = t?.name ?: continue
+                    Text(name, fontWeight = FontWeight.Medium)
+                    LastTimeChips(picked[id], "first-$name") { d -> picked = if (d == null) picked - id else picked + (id to d) }
+                }
+            }
+        },
+    )
+}
 
 /** A starter idea: English name (translated on screen), kind, days (0 = learned from the purchases). */
 class Idea(val name: String, val kind: String, val every: Long, val room: String)
@@ -211,6 +268,10 @@ fun HomePane(
     val people = remember(node, env.version, list.id) { if (shared) runCatching { node.people(list.id) }.getOrDefault(emptyList()) else emptyList() }
     val day = today()
     val h: HomeView = remember(node, env.version, list.id, day) { runCatching { node.home(list.id, day) }.getOrNull() } ?: return
+    // U-K14: in a shared home each row says who did it last (the log is newest first)
+    val lastBy: Map<String, String> = remember(node, env.version, list.id, shared) {
+        if (!shared) emptyMap() else runCatching { node.homeLog(list.id, null) }.getOrDefault(emptyList()).groupBy { it.thingId }.mapValues { it.value.first().by }
+    }
     var kind by rememberSaveable(list.id) { mutableStateOf("") }
     var room by rememberSaveable(list.id) { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -219,6 +280,7 @@ fun HomePane(
     var ideas by rememberSaveable(list.id) { mutableStateOf(false) }
     var openId by rememberSaveable(list.id) { mutableStateOf<String?>(null) }
     var reminders by remember { mutableStateOf(false) }
+    var firstTimes by remember { mutableStateOf<List<String>?>(null) }
     keyAdd?.value?.let { k -> androidx.compose.runtime.LaunchedEffect(k) { adding = true; keyAdd.value = null } }
     env.backHandler?.invoke(kind.isNotEmpty() || room != null) { kind = ""; room = null }
 
@@ -242,7 +304,7 @@ fun HomePane(
             .onSuccess { id ->
                 env.changed()
                 val what = if (on == today()) (if (t.kind == "buy") tr("Bought {name} today", "name" to t.name) else tr("Done today: {name}", "name" to t.name))
-                else tr("{name}: logged {day}", "name" to t.name, "day" to dayLabel(on))
+                else tr("{name}: logged {day}", "name" to t.name, "day" to dayWord(on))
                 undoable(what) { node.deleteLog(list.id, id) }
             }
             .onFailure { couldNotSave(it) }
@@ -311,29 +373,30 @@ fun HomePane(
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = pad.testTag("unreadable"),
         )
         chips?.let { Spacer(Modifier.size(4.dp)); it() }
-        if (h.things.any { it.count > 0u }) ReminderOffer(env)
-        val rooms = h.things.map { it.room }.filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+        if (h.things.isNotEmpty()) ReminderOffer(env) // U-K1: not only after a first log
+        val rooms = h.things.map { it.room }.filter { it.isNotBlank() }.distinctBy { it.trim().lowercase(Lang.locale) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
         if (h.things.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((k, l) in listOf("" to "All", "do" to "To do", "buy" to "To buy")) FilterChip(kind == k, { kind = k }, label = { Text(tr(l)) }, modifier = Modifier.testTag("kind-" + k.ifEmpty { "all" }))
             for (r in rooms) FilterChip(room == r, { room = if (room == r) null else r }, label = { Text(r, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.testTag("room-$r"))
         }
         HorizontalDivider()
-        val shown = h.things.filter { (kind.isEmpty() || it.kind == kind) && (room == null || it.room == room) }
+        val shown = h.things.filter { (kind.isEmpty() || it.kind == kind) && (room == null || it.room.trim().equals(room!!.trim(), ignoreCase = true)) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (h.things.isEmpty()) EmptyHome(onIdeas = { ideas = true }, onAdd = { adding = true })
             else if (shown.isEmpty()) Text(tr("Nothing here with these filters."), Modifier.padding(24.dp).testTag("emptyFilter"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize().testTag("things")) {
                 for ((b, label) in BUCKETS) {
-                    val rows = shown.filter { it.bucket == b }
+                    val rows = shown.filter { shownBucket(it) == b }
                     if (rows.isEmpty()) continue
                     item(key = "h-$b") {
                         Text(
                             tr(label) + " · " + rows.size, style = MaterialTheme.typography.labelLarge,
                             color = if (b == "late") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).testTag("bucket-$b"),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }.testTag("bucket-$b"),
                         )
                     }
-                    items(rows, key = { "t" + it.id }) { t -> ThingRow(t, accent, onOpen = { openId = t.id }, onLog = { log(t) }) }
+                    // U-K13: a tick already done today opens the thing's page instead of logging it twice
+                    items(rows, key = { "t" + it.id }) { t -> ThingRow(t, accent, lastBy[t.id], onOpen = { openId = t.id }, onLog = { if (t.last == today()) openId = t.id else log(t) }) }
                 }
                 item { Spacer(Modifier.size(24.dp)) }
             }
@@ -357,18 +420,28 @@ fun HomePane(
                     openId = null
                     runCatching { node.deleteThing(list.id, t.id, false) }
                     env.changed()
-                    undoable(tr("Deleted {name}", "name" to t.name)) { node.deleteThing(list.id, t.id, true) }
+                    // U-K4: in a shared home it goes for everyone, and the bar says so
+                    undoable(if (shared) tr("Deleted {name} for everyone in {home}", "name" to t.name, "home" to list.name) else tr("Deleted {name}", "name" to t.name)) { node.deleteThing(list.id, t.id, true) }
                 },
                 onDeleteLog = { l ->
                     runCatching { node.deleteLog(list.id, l.id) }
                     env.changed()
-                    undoable(tr("Removed {day}", "day" to dayLabel(l.day))) { node.restoreLog(list.id, l) }
+                    undoable(tr("Removed {day} from {name}", "day" to dayWord(l.day), "name" to t.name)) { node.restoreLog(list.id, l) }
                 })
         } ?: run { openId = null }
     }
     if (adding || edit != null) {
-        ThingEditDialog(h, edit, onClose = { adding = false; edit = null }) { name, k, r, every, amount ->
-            runCatching { node.setThing(list.id, edit?.id, name, k, r, every, amount) }
+        ThingEditDialog(h, edit, onClose = { adding = false; edit = null }) { name, k, r, every, amount, last ->
+            runCatching {
+                // U-K12: a field this dialog left as it opened keeps what someone else changed meanwhile
+                val was = edit
+                val now = was?.let { e -> h.things.find { it.id == e.id } }
+                fun <T> keep(v: T, opened: T?, fresh: T?): T = if (was != null && fresh != null && v == opened) fresh else v
+                val id = node.setThing(list.id, was?.id, keep(name, was?.name, now?.name), keep(k, was?.kind, now?.kind), keep(r, was?.room, now?.room),
+                    keep(every, was?.every, now?.every), keep(amount, was?.amount, now?.amount))
+                // U-K1: "Last time" on a new thing is its first log, so it is due at the right time from the start
+                if (last != null) node.addLog(list.id, id, last, today(), amount, "")
+            }
                 .onSuccess { adding = false; edit = null }
                 .onFailure { couldNotSave(it) }
             env.changed()
@@ -378,7 +451,18 @@ fun HomePane(
         ideas = false
         val ids = picked.mapNotNull { i -> runCatching { node.setThing(list.id, null, tr(i.name), i.kind, tr(i.room), i.every, "") }.getOrNull() }
         env.changed()
-        if (ids.isNotEmpty()) undoable(if (ids.size == 1) tr("Added 1 thing") else tr("Added {n} things", "n" to ids.size)) { for (i in ids) node.deleteThing(list.id, i, false) }
+        if (ids.isNotEmpty()) {
+            undoable(if (ids.size == 1) tr("Added 1 thing") else tr("Added {n} things", "n" to ids.size)) { for (i in ids) node.deleteThing(list.id, i, false) }
+            firstTimes = ids // U-K1: then ask when each was last done
+        }
+    }
+    firstTimes?.let { ids ->
+        val added = ids.map { id -> id to h.things.find { it.id == id } }
+        FirstTimesDialog(added) { picked ->
+            firstTimes = null
+            for ((id, d) in picked) runCatching { node.addLog(list.id, id, d, today(), h.things.find { it.id == id }?.amount ?: "", "") }
+            if (picked.isNotEmpty()) env.changed()
+        }
     }
     if (reminders) RemindersDialog(env, onClose = { reminders = false })
 }
@@ -394,18 +478,20 @@ private fun EmptyHome(onIdeas: () -> Unit, onAdd: () -> Unit) {
 }
 
 @Composable
-private fun ThingRow(t: ThingItem, accent: androidx.compose.ui.graphics.Color, onOpen: () -> Unit, onLog: () -> Unit) {
+private fun ThingRow(t: ThingItem, accent: androidx.compose.ui.graphics.Color, by: String?, onOpen: () -> Unit, onLog: () -> Unit) {
     val late = t.bucket == "late"
     val doneToday = t.last == today()
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).testTag("thing-" + t.name), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(t.name + if (t.kind == "buy" && t.amount.isNotBlank()) " · " + t.amount else "", maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-            Text(lastLine(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("last-" + t.name))
+            Text(lastLine(t) + (by?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("last-" + t.name))
             Text(nextLine(t), style = MaterialTheme.typography.bodySmall, color = if (late) MaterialTheme.colorScheme.error else accent, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("next-" + t.name))
         }
-        // one tap logs today (Undo in the bar); done today already shows as a filled tick, a second tap logs again
-        val label = if (t.kind == "buy") tr("Bought today: {name}", "name" to t.name) else tr("Done today: {name}", "name" to t.name)
-        if (doneToday) FilledTonalIconButton(onClick = onLog, modifier = Modifier.size(48.dp).testTag("log-" + t.name)) { Icon(Ic.CheckCircle, label) }
+        // one tap logs today (Undo in the bar); done today shows as a filled tick that opens the page (U-K13).
+        // U-K6: the name says what the tap does, the state whether it is done.
+        val label = if (t.kind == "buy") tr("Mark {name} bought today", "name" to t.name) else tr("Mark {name} done today", "name" to t.name)
+        val state = if (t.kind == "buy") tr("Bought today") else tr("Done today")
+        if (doneToday) FilledTonalIconButton(onClick = onLog, modifier = Modifier.size(48.dp).semantics { contentDescription = t.name; stateDescription = state }.testTag("log-" + t.name)) { Icon(Ic.CheckCircle, null) }
         else IconButton(onClick = onLog, modifier = Modifier.size(48.dp).testTag("log-" + t.name)) { Icon(Ic.Check, label, tint = accent) }
     }
 }
@@ -416,6 +502,8 @@ private fun ThingRow(t: ThingItem, accent: androidx.compose.ui.graphics.Color, o
 private fun ThingDialog(env: Env, list: ListItem, t: ThingItem, shared: Boolean, onClose: () -> Unit, onLog: (String) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onDeleteLog: (LogItem) -> Unit) {
     val log = remember(env.node, env.version, list.id, t.id) { runCatching { env.node.homeLog(list.id, t.id) }.getOrDefault(emptyList()) }
     var pick by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<LogItem?>(null) }
+    editing?.let { e -> LogEditDialog(env, list, t, e, onClose = { editing = null }) }
     if (pick) PickDateDialog(today(), onPicked = { onLog(it) }, onClose = { pick = false })
     AlertDialog(
         onDismissRequest = onClose,
@@ -445,16 +533,45 @@ private fun ThingDialog(env: Env, list: ListItem, t: ThingItem, shared: Boolean,
                     Text(if (log.size == 1) tr("1 time") else tr("{n} times", "n" to log.size), style = MaterialTheme.typography.labelLarge)
                     for (l in log.take(100)) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("log-" + l.day), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f).clickable { editing = l }.testTag("logEdit-" + l.day)) { // U-K15: tap a time to correct it
                                 Text(dayLabel(l.day) + (if (l.amount.isNotBlank()) " · " + l.amount else ""), style = MaterialTheme.typography.bodyMedium)
                                 val who = if (shared) listOf(l.by, l.editedBy.takeIf { it.isNotBlank() }?.let { tr("changed by {name}", "name" to it) }).filter { !it.isNullOrBlank() }.joinToString(" · ") else ""
                                 val sub = listOf(who, l.note).filter { it.isNotBlank() }.joinToString(" · ")
                                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = { onDeleteLog(l) }, modifier = Modifier.size(48.dp).testTag("logDelete-" + l.day)) { Icon(Ic.Close, tr("Remove {day}", "day" to dayLabel(l.day))) }
+                            IconButton(onClick = { onDeleteLog(l) }, modifier = Modifier.size(48.dp).testTag("logDelete-" + l.day)) { Icon(Ic.Close, tr("Remove {day} from {name}", "day" to dayWord(l.day), "name" to t.name)) }
                         }
                     }
                 }
+            }
+        },
+    )
+}
+
+/** U-K15: correct a logged time: its day (calendar, nothing after today) and, for a purchase, how much. */
+@Composable
+private fun LogEditDialog(env: Env, list: ListItem, t: ThingItem, l: LogItem, onClose: () -> Unit) {
+    var day by rememberSaveable { mutableStateOf(l.day) }
+    var amount by rememberSaveable { mutableStateOf(l.amount) }
+    var pick by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf("") }
+    if (pick) PickDateDialog(day, onPicked = { day = it }, onClose = { pick = false })
+    AlertDialog(
+        onDismissRequest = { if (day == l.day && amount == l.amount) onClose() },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching { env.node.setLog(list.id, l.id, day, today(), if (t.kind == "buy") amount.trim() else l.amount, l.note) }
+                    .onSuccess { env.changed(); onClose() }
+                    .onFailure { failed = userError(it, tr("Couldn't save. Try again.")) }
+            }, modifier = Modifier.testTag("logEditSave")) { Text(tr("Save")) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel")) } },
+        title = { Text(tr("Change this time")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pick = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("logEditDay")) { Text(dayLabel(day)) }
+                if (t.kind == "buy") OutlinedTextField(amount, { amount = it }, singleLine = true, label = { Text(tr("How much you bought")) }, modifier = Modifier.fillMaxWidth().testTag("logEditAmount"))
+                if (failed.isNotEmpty()) Text(failed, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
     )
@@ -467,22 +584,27 @@ private val UNITS = listOf(1L to "days", 7L to "weeks", 30L to "months", 365L to
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThingEditDialog(h: HomeView, t: ThingItem?, onClose: () -> Unit, onSave: (String, String, String, Long, String) -> Unit) {
-    var name by remember { mutableStateOf(t?.name ?: "") }
-    var kind by remember { mutableStateOf(t?.kind ?: "do") }
-    var room by remember { mutableStateOf(t?.room ?: "") }
-    var amount by remember { mutableStateOf(t?.amount ?: "") }
+private fun ThingEditDialog(h: HomeView, t: ThingItem?, onClose: () -> Unit, onSave: (String, String, String, Long, String, String?) -> Unit) {
+    // U-K12: what was typed survives Android recreating the app
+    var name by rememberSaveable { mutableStateOf(t?.name ?: "") }
+    var kind by rememberSaveable { mutableStateOf(t?.kind ?: "do") }
+    var room by rememberSaveable { mutableStateOf(t?.room ?: "") }
+    var amount by rememberSaveable { mutableStateOf(t?.amount ?: "") }
     val start = t?.every ?: 0L
     val startUnit = UNITS.lastOrNull { start > 0 && start % it.first == 0L }?.first ?: 7L
-    var learn by remember { mutableStateOf(t != null && start == 0L) }
-    var unit by remember { mutableStateOf(startUnit) }
-    var count by remember { mutableStateOf(if (start > 0) (start / startUnit).toString() else "") }
+    var learn by rememberSaveable { mutableStateOf(t != null && start == 0L) }
+    var unit by rememberSaveable { mutableStateOf(startUnit) }
+    var count by rememberSaveable { mutableStateOf(if (start > 0) (start / startUnit).toString() else "") }
+    var last by rememberSaveable { mutableStateOf<String?>(null) }
+    var tried by rememberSaveable { mutableStateOf(false) }
     val n = count.trim().toLongOrNull()
-    val every = if (learn) 0L else (n ?: 0L) * unit
-    val ok = name.isNotBlank() && (learn || (n != null && n > 0 && every <= 3660L))
+    // U-K5: an empty "Every" means "learn it", as the listing says
+    val every = if (learn || n == null || n == 0L) 0L else n * unit
+    val ok = name.isNotBlank() && every <= 3660L
+    val changed = name != (t?.name ?: "") || room != (t?.room ?: "") || amount != (t?.amount ?: "") || kind != (t?.kind ?: "do") || count != (if (start > 0) (start / startUnit).toString() else "") || last != null
     AlertDialog(
-        onDismissRequest = onClose,
-        confirmButton = { TextButton(onClick = { if (ok) onSave(name.trim(), kind, room.trim(), every, if (kind == "buy") amount.trim() else "") }, enabled = ok, modifier = Modifier.testTag("thingSave")) { Text(tr("Save")) } },
+        onDismissRequest = { if (!changed) onClose() }, // a tap outside never drops what was typed (U-K12)
+        confirmButton = { TextButton(onClick = { tried = true; if (ok) onSave(name.trim(), kind, room.trim(), every, if (kind == "buy") amount.trim() else "", last) }, modifier = Modifier.testTag("thingSave")) { Text(tr("Save")) } },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel")) } },
         title = { Text(if (t == null) tr("Add something") else tr("Edit")) },
         text = {
@@ -492,7 +614,8 @@ private fun ThingEditDialog(h: HomeView, t: ThingItem?, onClose: () -> Unit, onS
                     FilterChip(kind == "buy", { kind = "buy"; if (t == null && count.isEmpty()) learn = true }, label = { Text(tr("Something I buy")) }, modifier = Modifier.testTag("thingKind-buy"))
                 }
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Name")) },
-                    placeholder = { Text(if (kind == "buy") tr("Shampoo") else tr("Change the sheets")) }, modifier = Modifier.fillMaxWidth().testTag("thingName"))
+                    placeholder = { Text(if (kind == "buy") tr("Shampoo") else tr("Change the sheets")) }, isError = tried && name.isBlank(),
+                    supportingText = if (tried && name.isBlank()) ({ Text(tr("Type a name")) }) else null, modifier = Modifier.fillMaxWidth().testTag("thingName"))
                 if (kind == "buy") OutlinedTextField(amount, { amount = it }, singleLine = true, label = { Text(tr("How much you buy (optional)")) },
                     placeholder = { Text(tr("1 L")) }, modifier = Modifier.fillMaxWidth().testTag("thingAmount"))
                 Text(tr("How often"), style = MaterialTheme.typography.labelLarge)
@@ -502,15 +625,20 @@ private fun ThingEditDialog(h: HomeView, t: ThingItem?, onClose: () -> Unit, onS
                     Text(tr("I'm not sure: learn it from when I log it"))
                 }
                 if (!learn) {
-                    OutlinedTextField(count, { v -> if (v.length <= 4) count = v.filter { it.isDigit() } }, singleLine = true, isError = count.isNotEmpty() && !ok,
+                    OutlinedTextField(count, { v -> if (v.length <= 4) count = v.filter { it.isDigit() } }, singleLine = true, isError = every > 3660L,
                         label = { Text(tr("Every")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp).testTag("thingEvery"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((u, l) in UNITS) FilterChip(unit == u, { unit = u }, label = { Text(tr(l)) }, modifier = Modifier.testTag("thingUnit-$l"))
                     }
                     if (every > 3660L) Text(tr("At most 10 years."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (n == null || n == 0L) Text(tr("Left empty, Cada learns it from when you log it."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (t == null) {
+                    Text(if (kind == "buy") tr("Last bought") else tr("Last time"), style = MaterialTheme.typography.labelLarge)
+                    LastTimeChips(last, "thingLast") { last = it }
                 }
                 OutlinedTextField(room, { room = it }, singleLine = true, label = { Text(tr("Room or group (optional)")) }, modifier = Modifier.fillMaxWidth().testTag("thingRoom"))
-                val rooms = h.things.map { it.room }.filter { it.isNotBlank() }.distinct()
+                val rooms = h.things.map { it.room }.filter { it.isNotBlank() }.distinctBy { it.trim().lowercase(Lang.locale) }
                 if (rooms.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (r in rooms) FilterChip(room == r, { room = if (room == r) "" else r }, label = { Text(r) })
                 }
@@ -583,8 +711,12 @@ fun FirstHome(env: Env, onLinkThis: () -> Unit, onJoin: () -> Unit, onMenu: (() 
             Text(tr("Or"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
             OutlinedButton(onClick = onJoin, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("firstJoin")) { Text(tr("Join someone's home")) }
             Spacer(Modifier.weight(1f))
+            // U-K9: the same words as the menu (APP-RULES 275); U-K2: Restore is here too (APP-RULES 273)
             TextButton(onClick = onLinkThis, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("firstLink")) {
-                Text(tr("Link to my own other phone or computer"))
+                Text(tr("Enter a link code"))
+            }
+            env.onRestore?.let { r ->
+                TextButton(onClick = r, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("firstRestore")) { Text(tr("Restore from a backup file")) }
             }
         }
     }

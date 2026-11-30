@@ -93,6 +93,9 @@ class DesktopThingsTest {
         shot("1-ideas")
         rule.onNodeWithTag("ideasAdd").performClick()
         waitFor("thing-Change the sheets")
+        waitFor("firstTimesDone") // U-K1: Ideas ask when each was last done; Done leaves them as they are
+        rule.onNodeWithTag("firstTimesDone").performClick()
+        check(shown("bucket-first")) { "a thing with a frequency and no first time waits under its own heading" }
         val things = n.home(l.id, today()).things
         check(things.map { it.name }.toSet() == setOf("Change the sheets", "Shampoo")) { things.toString() }
         check(things.first { it.name == "Change the sheets" }.every == 14L) { "pinned: the sheets idea is every 2 weeks" }
@@ -214,6 +217,7 @@ class DesktopThingsTest {
             rule.onNodeWithTag("idea-Change the sheets").performClick()
             rule.onNodeWithTag("ideasAdd").performClick()
             waitFor("thing-Cambiar las sábanas")
+            rule.onNodeWithTag("firstTimesDone").performClick() // U-K1: the "when did you last" sheet after Ideas
             check(n.home(n.lists().single().id, today()).things.single().room == "Dormitorio")
             check(text("Cada 2 semanas · tocá ✓ cuando lo hagas")) { "pinned: the first-time hint after the interval" }
         } finally {

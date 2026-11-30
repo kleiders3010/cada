@@ -115,7 +115,7 @@ impl App {
     }
 
     /// One line naming the account, for the linking device's confirmation screen:
-    /// "Pixel 7 · Mark's PC · 12 lists (Work, Groceries, Trip, …)".
+    /// "Pixel 7 · Mark's PC · 12 homes (Work, Groceries, Trip, …)".
     pub fn account_summary(&self) -> String {
         let meta = self.meta();
         let devices: Vec<String> = self.devices().into_iter().map(|d| if d.name.is_empty() { "a device".into() } else { d.name }).collect();
@@ -125,9 +125,9 @@ impl App {
             names.push("…");
         }
         let lists_part = match lists.len() {
-            0 => "no lists yet".to_string(),
-            1 => format!("1 list ({})", names.join(", ")),
-            n => format!("{n} lists ({})", names.join(", ")),
+            0 => "no homes yet".to_string(), // Cada U-K9: the app's noun, not the core's
+            1 => format!("1 home ({})", names.join(", ")),
+            n => format!("{n} homes ({})", names.join(", ")),
         };
         format!("{} · {lists_part}", devices.join(" · "))
     }

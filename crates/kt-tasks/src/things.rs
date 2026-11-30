@@ -590,6 +590,63 @@ pub fn restore_log(doc: &LoroDoc, l: &Log) -> Result<()> {
     Ok(())
 }
 
+/// A backup's home added into a home here (cold UX review U-K2, APP-RULES 273): each thing joins the one with the
+/// same id, else the same name and kind, else it is added; each log entry keeps its id, so the same file twice adds
+/// nothing. Returns (things added, log entries added, log entries already here).
+pub fn merge_into(doc: &LoroDoc, things_in: &[Thing], logs_in: &[Log]) -> Result<(usize, usize, usize)> {
+    let here = things(doc);
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    let mut added_things = 0;
+    for t in things_in {
+        let id = if child(doc, "thing", &t.id).is_some() {
+            t.id.clone()
+        } else if let Some(h) = here.iter().find(|h| h.kind == t.kind && h.name.trim().to_lowercase() == t.name.trim().to_lowercase()) {
+            h.id.clone()
+        } else {
+            added_things += 1;
+            set_thing(doc, None, &t.name, &t.kind, &t.room, t.every, &t.amount)?
+        };
+        map.insert(t.id.clone(), id);
+    }
+    let (mut added, mut same) = (0, 0);
+    for l in logs_in {
+        let Some(thing) = map.get(&l.thing) else { continue };
+        if child(doc, "log", &l.id).is_some() {
+            same += 1;
+            continue;
+        }
+        let copy = Log { thing: thing.clone(), by_peer: None, edit_peer: None, ..l.clone() };
+        if restore_log(doc, &copy).is_ok() {
+            added += 1;
+        }
+    }
+    Ok((added_things, added, same))
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_merges_into_a_home_in_use() {
+        // pinned: a person who already started on the new phone restores last month's backup
+        let old = LoroDoc::new();
+        let sheets = set_thing(&old, None, "Change the sheets", "do", "Bedroom", 14, "").unwrap();
+        let soap = set_thing(&old, None, "Shampoo", "buy", "", 0, "1 L").unwrap();
+        add_log(&old, &sheets, "2026-11-01", "2026-11-30", "", "", "Ana", 1).unwrap();
+        add_log(&old, &sheets, "2026-11-15", "2026-11-30", "", "", "Ana", 2).unwrap();
+        add_log(&old, &soap, "2026-11-10", "2026-11-30", "1 L", "", "Ana", 3).unwrap();
+        let new = LoroDoc::new();
+        let mine = set_thing(&new, None, "change the sheets", "do", "", 14, "").unwrap();
+        add_log(&new, &mine, "2026-11-29", "2026-11-30", "", "", "Ana", 4).unwrap();
+        let (t, a, s) = merge_into(&new, &things(&old), &logs(&old)).unwrap();
+        assert_eq!((t, a, s), (1, 3, 0), "Shampoo is new, the sheets join the one here");
+        assert_eq!(things(&new).len(), 2);
+        assert_eq!(logs(&new).iter().filter(|l| l.thing == mine).count(), 3);
+        assert_eq!(merge_into(&new, &things(&old), &logs(&old)).unwrap(), (0, 0, 3), "the same file twice adds nothing");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
