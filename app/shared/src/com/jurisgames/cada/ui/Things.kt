@@ -328,7 +328,7 @@ fun HomePane(
                     if (PhoneHooks.askNotifications != null) item(tr("Reminders"), "menuReminders") { reminders = true }
                     item(tr("Rename"), "menuRename", listMenu.rename)
                     item(tr("Color and icon"), "styleOpen", listMenu.style)
-                    env.onExport?.let { ex -> item(tr("Export for a spreadsheet (CSV)"), "export") { ex(list) } }
+                    env.onExport?.let { ex -> item(tr("Export for a spreadsheet (CSV, not encrypted)"), "export") { ex(list) } }
                     if (shared && people.size > 1) item(tr("Undo someone's changes…"), "menuUndo", listMenu.undo)
                     HorizontalDivider()
                     DropdownMenuItem(

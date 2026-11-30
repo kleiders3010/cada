@@ -73,7 +73,7 @@ val ES: Map<String, String> = mapOf(
     "{who} joined {list}" to "{who} se unió a {list}",
     "A new device" to "Un dispositivo nuevo",
     "Save a backup file" to "Guardar un archivo de copia",
-    "Export for a spreadsheet (CSV)" to "Exportar para una planilla (CSV)",
+    "Export for a spreadsheet (CSV, not encrypted)" to "Exportar para una planilla (CSV, sin cifrar)",
     "Backup saved" to "Copia guardada",
     "Couldn't save the backup" to "No se pudo guardar la copia",
     "Not a Cada file" to "No es un archivo de Cada",
