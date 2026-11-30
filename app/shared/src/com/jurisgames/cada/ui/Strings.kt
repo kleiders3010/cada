@@ -44,7 +44,7 @@ val CORE_WORDS: Map<String?, String> = mapOf(
     "wrong backup password" to "Wrong backup password.",
     "password too short" to "The password is too short.", // built: the engine's message, matched in userError
     "no link code found for these words: check them, or it may have expired" to "No link code has these words. Check them; a code also stops working after a while.", // built: the engine's message, matched in userError
-    "This is a device link code, not an invite. Open ☰ › Link to my other device." to "This is a device link code, not an invite. Open ☰ › Link to my other device.",
+    "This is a device link code, not an invite. Open ☰ › Enter a link code." to "This is a device link code, not an invite. Open ☰ › Enter a link code.",
     "This is an invite to a home, not a device link. Open ☰ › Join a shared home." to "This is an invite to a home, not a device link. Open ☰ › Join a shared home.",
     "This isn't a Cada backup file." to "This isn't a Cada backup file.",
 )
@@ -99,7 +99,7 @@ val ES: Map<String, String> = mapOf(
     "the others last synced {when}" to "los demás sincronizaron por última vez {when}",
     "the others haven't synced yet" to "los demás todavía no sincronizaron",
     "Sent" to "Enviado",
-    "This is a device link code, not an invite. Open ☰ › Link to my other device." to "Esto es un código para vincular un dispositivo, no una invitación. Abrí ☰ › Vincular con mi otro dispositivo.",
+    "This is a device link code, not an invite. Open ☰ › Enter a link code." to "Esto es un código para vincular un dispositivo, no una invitación. Abrí ☰ › Escribir un código para vincular.",
     "Undo recent changes" to "Deshacer cambios recientes",
     "Last hour" to "Última hora",
     "Last day" to "Último día",
