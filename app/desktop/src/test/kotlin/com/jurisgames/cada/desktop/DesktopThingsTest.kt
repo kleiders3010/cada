@@ -133,8 +133,8 @@ class DesktopThingsTest {
         // pinned: Shampoo 10 days late, Sheets 5 days late (most late first), Plants this week
         val h = n.home(l.id, today()).things
         check(h.map { it.name } == listOf("Shampoo", "Sheets", "Plants")) { h.map { it.name to it.daysLeft }.toString() }
-        check(text(tr("Probably running low ({n} days)", "n" to 10)) && text("5 days late")) { "late lines: a buy is running low, a chore is late (U-K17)" }
-        check(com.jurisgames.cada.ui.learnedText(31) == tr("about every month") && com.jurisgames.cada.ui.learnedText(30) == tr("every month") && com.jurisgames.cada.ui.learnedText(45) == tr("every {n} days", "n" to 45)) { "pinned: within 10% of a month reads about every month" }
+        check(text(tr("Probably running low ({n} days)", "n" to 10)) && text("5 days late")) { "late lines: a buy is running low, a chore is late (U-K17)" } // n>=2: 10 days
+        check(com.jurisgames.cada.ui.learnedText(31) == tr("about every month") && com.jurisgames.cada.ui.learnedText(30) == tr("every month") && com.jurisgames.cada.ui.learnedText(45) == tr("every {n} days", "n" to 45)) { "pinned: within 10% of a month reads about every month" } // n>=2: 45 days
         check(text("Next: in 2 days")) { "this week line" }
         check(shown("bucket-week") && !shown("bucket-later"))
         shot("3-home")
