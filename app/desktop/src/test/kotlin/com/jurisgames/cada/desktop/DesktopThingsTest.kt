@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.jurisgames.cada.core.KtNode
 import com.jurisgames.cada.core.NodeOptions
@@ -15,6 +16,7 @@ import com.jurisgames.cada.core.Platform
 import com.jurisgames.cada.ui.CadaApp
 import com.jurisgames.cada.ui.everyText
 import com.jurisgames.cada.ui.today
+import com.jurisgames.cada.ui.tr
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -131,7 +133,8 @@ class DesktopThingsTest {
         // pinned: Shampoo 10 days late, Sheets 5 days late (most late first), Plants this week
         val h = n.home(l.id, today()).things
         check(h.map { it.name } == listOf("Shampoo", "Sheets", "Plants")) { h.map { it.name to it.daysLeft }.toString() }
-        check(text("10 days late") && text("5 days late")) { "late lines" }
+        check(text(tr("Probably running low ({n} days)", "n" to 10)) && text("5 days late")) { "late lines: a buy is running low, a chore is late (U-K17)" }
+        check(com.jurisgames.cada.ui.learnedText(31) == tr("about every month") && com.jurisgames.cada.ui.learnedText(30) == tr("every month") && com.jurisgames.cada.ui.learnedText(45) == tr("every {n} days", "n" to 45)) { "pinned: within 10% of a month reads about every month" }
         check(text("Next: in 2 days")) { "this week line" }
         check(shown("bucket-week") && !shown("bucket-later"))
         shot("3-home")
@@ -143,8 +146,17 @@ class DesktopThingsTest {
         rule.onNodeWithTag("kind-all").performClick()
         rule.onNodeWithTag("room-Bedroom").performClick()
         gone("thing-Shampoo")
-        rule.onNodeWithTag("room-Bedroom").performClick()
-        waitFor("thing-Shampoo")
+        // a picked room renames every thing in it at once (U-K21), and Undo puts the old name back
+        rule.onNodeWithTag("renameRoom").performClick()
+        waitFor("roomName")
+        rule.onNodeWithTag("roomName").performTextClearance()
+        rule.onNodeWithTag("roomName").performTextInput("Dormitorio")
+        rule.onNodeWithTag("roomNameSave").performClick()
+        waitFor("room-Dormitorio")
+        check(n.home(l.id, today()).things.none { it.room == "Bedroom" }) { "pinned: rename moves every thing of the room made above" }
+        rule.onNodeWithText(tr("Undo")).performClick()
+        waitFor("room-Bedroom")
+        waitFor("thing-Shampoo") // the filter on a room that no longer exists lets go
 
         // the thing's page: learned interval, history, delete a log with Undo
         rule.onNodeWithTag("thing-Shampoo").performClick()

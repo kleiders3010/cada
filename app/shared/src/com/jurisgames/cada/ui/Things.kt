@@ -145,6 +145,13 @@ fun everyText(days: Long): String = when {
     else -> tr("every {n} days", "n" to days) // n>=2: 1 is "every day" above
 }
 
+/** A learned gap in words: "about every month" when it is within 10% of a week, a month or a year but not exactly it (U-K17: "every 31 days" reads like a machine). */
+fun learnedText(days: Long): String {
+    for ((d, word) in listOf(7L to "about every week", 30L to "about every month", 365L to "about every year"))
+        if (days != d && kotlin.math.abs(days - d) * 10 <= d) return tr(word)
+    return everyText(days)
+}
+
 /** "Changed 12 days ago (Nov 15)", "Bought today", "Not done yet". */
 fun lastLine(t: ThingItem): String {
     val buy = t.kind == "buy"
@@ -168,6 +175,9 @@ fun nextLine(t: ThingItem): String {
     }
     val n = t.daysLeft
     return when {
+        // shampoo isn't "late": a buy past its usual gap is probably running out (U-K17)
+        buy && n < -1L -> tr("Probably running low ({n} days)", "n" to -n) // n>=2: -1 is the next line
+        buy && n == -1L -> tr("Probably running low (1 day)")
         n < -1L -> tr("{n} days late", "n" to -n) // n>=2: -1 is the next line
         n == -1L -> tr("1 day late")
         n == 0L -> if (buy) tr("Buy today") else tr("Due today")
@@ -274,6 +284,7 @@ fun HomePane(
     }
     var kind by rememberSaveable(list.id) { mutableStateOf("") }
     var room by rememberSaveable(list.id) { mutableStateOf<String?>(null) }
+    var renamingRoom by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<ThingItem?>(null) }
     var adding by rememberSaveable(list.id) { mutableStateOf(false) }
@@ -375,9 +386,33 @@ fun HomePane(
         chips?.let { Spacer(Modifier.size(4.dp)); it() }
         if (h.things.isNotEmpty()) ReminderOffer(env) // U-K1: not only after a first log
         val rooms = h.things.map { it.room }.filter { it.isNotBlank() }.distinctBy { it.trim().lowercase(Lang.locale) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        // a room that is gone (renamed, Undo, last thing moved) stops filtering, so the list never sits empty with no chip to tap
+        androidx.compose.runtime.LaunchedEffect(rooms) { if (room != null && rooms.none { it.trim().equals(room!!.trim(), ignoreCase = true) }) room = null }
         if (h.things.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((k, l) in listOf("" to "All", "do" to "To do", "buy" to "To buy")) FilterChip(kind == k, { kind = k }, label = { Text(tr(l)) }, modifier = Modifier.testTag("kind-" + k.ifEmpty { "all" }))
             for (r in rooms) FilterChip(room == r, { room = if (room == r) null else r }, label = { Text(r, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.testTag("room-$r"))
+            // a picked room can be renamed in one go: "bathroom", "Bathroom" and "Baño" become one (U-K21)
+            room?.let { picked -> TextButton(onClick = { renamingRoom = picked }, modifier = Modifier.heightIn(min = 48.dp).testTag("renameRoom")) { Text(tr("Rename room")) } }
+        }
+        renamingRoom?.let { old ->
+            var name by remember(old) { mutableStateOf(old) }
+            AlertDialog(
+                onDismissRequest = { renamingRoom = null },
+                title = { Text(tr("Rename room")) },
+                text = { OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("roomName")) },
+                confirmButton = {
+                    TextButton(enabled = name.isNotBlank(), onClick = {
+                        val now = name.trim()
+                        val moved = h.things.filter { it.room.trim().equals(old.trim(), ignoreCase = true) && it.room != now }
+                        runCatching { for (t in moved) node.setThing(list.id, t.id, t.name, t.kind, now, t.every, t.amount) }
+                            .onSuccess {
+                                renamingRoom = null; room = now; env.changed()
+                                undoable(tr("Renamed {old} to {new}", "old" to old, "new" to now)) { for (t in moved) node.setThing(list.id, t.id, t.name, t.kind, t.room, t.every, t.amount) }
+                            }.onFailure { couldNotSave(it) }
+                    }, modifier = Modifier.testTag("roomNameSave")) { Text(tr("Save")) }
+                },
+                dismissButton = { TextButton(onClick = { renamingRoom = null }) { Text(tr("Cancel")) } },
+            )
         }
         HorizontalDivider()
         val shown = h.things.filter { (kind.isEmpty() || it.kind == kind) && (room == null || it.room.trim().equals(room!!.trim(), ignoreCase = true)) }
@@ -516,7 +551,7 @@ private fun ThingDialog(env: Env, list: ListItem, t: ThingItem, shared: Boolean,
                 val how = when {
                     t.every > 0 && t.learned > 0 && t.learned != t.every -> tr("Set to {every}; you usually do it {learned}", "every" to everyText(t.every), "learned" to everyText(t.learned))
                     t.every > 0 -> tr("Set to {every}", "every" to everyText(t.every))
-                    t.learned > 0 -> tr("Learned from your log: {every}", "every" to everyText(t.learned))
+                    t.learned > 0 -> tr("Learned from your log: {every}", "every" to learnedText(t.learned))
                     else -> ""
                 }
                 if (how.isNotEmpty()) Text(how, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("thingHow"))

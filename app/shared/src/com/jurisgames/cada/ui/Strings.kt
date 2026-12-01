@@ -139,6 +139,8 @@ val ES: Map<String, String> = mapOf(
     "Deleted {name}" to "Se borró {name}",
     "Couldn't share" to "No se pudo compartir",
     "Rename" to "Cambiar nombre",
+    "Rename room" to "Cambiar el nombre del lugar",
+    "Renamed {old} to {new}" to "{old} ahora se llama {new}",
     "Color and icon" to "Color e ícono",
     "Shared with " to "Compartido con ",
     "Invite" to "Invitar",
@@ -354,6 +356,11 @@ val ES: Map<String, String> = mapOf(
     "every week" to "cada semana",
     "every month" to "cada mes",
     "every year" to "cada año",
+    "about every week" to "más o menos cada semana", // built: learnedText
+    "about every month" to "más o menos cada mes", // built: learnedText
+    "about every year" to "más o menos cada año", // built: learnedText
+    "Probably running low ({n} days)" to "Probablemente se está acabando ({n} días)",
+    "Probably running low (1 day)" to "Probablemente se está acabando (1 día)",
     "every {n} days" to "cada {n} días",
     "every {n} weeks" to "cada {n} semanas",
     "every {n} months" to "cada {n} meses",
